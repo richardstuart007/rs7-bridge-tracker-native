@@ -2,7 +2,7 @@
   "expo": {
     "name": "rs7 Bridge Tracker",
     "slug": "rs7-bridge-tracker-native",
-    "version": "0.1.1",
+    "version": "0.1.2",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "rs7bridgetrackernative",
@@ -48,6 +48,9 @@
         "asyncRoutes": {
           "web": true
         }
+      },
+      "eas": {
+        "projectId": "4f323a92-2447-45ab-9199-76e29943a882"
       }
     },
     "owner": "richardstuart007-team"

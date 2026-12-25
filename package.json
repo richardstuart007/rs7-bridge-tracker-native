@@ -1,6 +1,6 @@
 {
   "name": "rs7-bridge-tracker-native",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "main": "expo-router/entry",
   "dependencies": {
     "@expo-google-fonts/source-sans-3": "^0.4.2",
