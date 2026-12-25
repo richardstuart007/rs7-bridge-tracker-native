@@ -1,0 +1,105 @@
+//==============================================================================================
+//  1) DESCRIPTION
+//    The project's single constants file — every tunable value.
+//
+//    TEST_BUILD         — true in the test build ("rs7 Bridge Tracker (test)": eas.json's `test`
+//                         profile sets EXPO_PUBLIC_DISTRIBUTION='test'; app.config.ts gives it
+//                         its own package, so it installs alongside the real app) and when
+//                         running locally from the PC (__DEV__, always false in a built APK)
+//    APP_BAR_COLOR      — dark emerald green: the top bar with the app name
+//    APP_BAR_TEST_COLOR — dark red: the top bar in the test build, so it can't be mistaken for
+//                         the real app
+//    APP_BAR_HEIGHT     — height of that top bar (AppBar), not counting the phone's status strip
+//    BOX_TITLE_COLOR    — clearer dark green: the heading of a ListBox
+//    APP_PALE_COLOR     — pale green: ListBox's background
+//    ROW_COLOR          — butter yellow: a row in a ListBox (text is black)
+//    HIGHLIGHT_COLOR    — pale blue: a highlighted row (the player's own pair on a session)
+//    BUTTON_COLOR       — the blue of an action button (Download)
+//    APP_FONTS          — the app's own font, Source Sans 3, loaded in _layout.tsx: regular, bold
+//                         and bold italic. One family per style, so never combine them with
+//                         fontWeight or fontStyle
+//
+//    SNAPSHOT_BASE_URL         — public address of the R2 folder holding the snapshot (ends in /):
+//                                folder rs7-bridge-tracker/ in the blob bucket
+//    SNAPSHOT_FILENAME         — the snapshot's file name, in R2 and in the app's document folder
+//    SNAPSHOT_EXP_VERSION      — the import format version this app reads (texp_export.exp_version)
+//    SNAPSHOT_FETCH_TIMEOUT_MS — how long a download may take before it is given up
+//    SNAPSHOT_MAXBYTES         — largest snapshot file accepted
+//
+//    RECENT_FORM_SESSIONS       — "recent form": the average of a player's latest this-many
+//                                 sessions, beside the all-time average (web: the same value)
+//    SCORING_TYPES              — the recognised se_score_type values, in display order (web)
+//    STATS_PERIOD_ALL / _RECENT — a1_period / a2_period values (web)
+//    STATS_GROUP_ALL            — the a1_group / a2_group value covering every tournament group
+//    HOME_LATEST_SESSIONS_LIMIT — events in Home's Latest events list; an event's rounds count
+//                                 as one (web)
+//    NZB_ORIGIN                 — nzbridge.co.nz, for the "View on nzbridge" link (web)
+//    PLAYER_SEARCH_MIN_CHARS    — letters typed before the player search lists anything
+//    PLAYER_SEARCH_MAX_RESULTS  — most names the player search lists
+//    MY_PLAYERS_FILENAME        — the file in the document folder holding the starred pl_plids
+//    HISTORY_PAGE_SIZE          — sessions shown at first in a History list; Show more adds as
+//                                 many again
+//    STATS_PERIOD_LABELS        — how each a1_period / a2_period value is shown
+//
+//    ANDROID_APK_URL           — fixed public download of the newest Android release (GitHub
+//                                "latest" release asset); never change
+//    GITHUB_LATEST_RELEASE_URL — GitHub API address of the newest release, read by the update
+//                                banner to learn the latest version
+//
+//  2) NOTES
+//    The colours, bar height and fonts are copied from rs7-bridgequiz-native — keep them
+//    parallel. The web values are copied from rs7-bridge-tracker's src/lib/constants.ts (this
+//    app can't import them) — keep them the same there and here.
+//    r2.dev addresses are rate-limited and not meant for production — connect a custom domain
+//    to the bucket before release; only SNAPSHOT_BASE_URL then changes.
+//
+//  3) CHANGE HISTORY
+//    2026-12-23 — new: TEST_BUILD, top bar and font values copied from rs7-bridgequiz-native
+//    2026-12-24 — snapshot, list colours and web values added (plan step 4); release links
+//                 (plan step 9)
+//==============================================================================================
+
+export const TEST_BUILD = __DEV__ || process.env.EXPO_PUBLIC_DISTRIBUTION === 'test'
+
+export const APP_BAR_COLOR = '#1F4D3A'
+export const APP_BAR_TEST_COLOR = '#8B1E1E'
+export const APP_BAR_HEIGHT = 44
+export const BOX_TITLE_COLOR = '#166534'
+export const APP_PALE_COLOR = '#E3EDE6'
+export const ROW_COLOR = '#FFF4CC'
+export const HIGHLIGHT_COLOR = '#BFDBFE'
+export const BUTTON_COLOR = '#1d4ed8'
+
+export const APP_FONTS = {
+  regular: 'SourceSans3_400Regular',
+  bold: 'SourceSans3_700Bold',
+  boldItalic: 'SourceSans3_700Bold_Italic'
+} as const
+
+export const SNAPSHOT_BASE_URL: string =
+  'https://pub-13d8924a0e08436b9490bcbee03bb453.r2.dev/rs7-bridge-tracker/'
+export const SNAPSHOT_FILENAME = 'rs7-bridge-tracker-snapshot.json'
+export const SNAPSHOT_EXP_VERSION = 1
+export const SNAPSHOT_FETCH_TIMEOUT_MS = 120000
+export const SNAPSHOT_MAXBYTES = 100 * 1024 * 1024
+
+export const RECENT_FORM_SESSIONS = 20
+export const SCORING_TYPES = ['MP', 'VP', 'XIMP'] as const
+export const STATS_PERIOD_ALL = 'all'
+export const STATS_PERIOD_RECENT = '12m'
+export const STATS_GROUP_ALL = 'all'
+export const HOME_LATEST_SESSIONS_LIMIT = 10
+export const NZB_ORIGIN = 'https://www.nzbridge.co.nz'
+export const PLAYER_SEARCH_MIN_CHARS = 2
+export const PLAYER_SEARCH_MAX_RESULTS = 20
+export const MY_PLAYERS_FILENAME = 'rs7_bt_my_players.json'
+export const HISTORY_PAGE_SIZE = 50
+export const STATS_PERIOD_LABELS: Record<string, string> = {
+  [STATS_PERIOD_ALL]: 'All time',
+  [STATS_PERIOD_RECENT]: 'Last 12 months'
+}
+
+export const ANDROID_APK_URL =
+  'https://github.com/richardstuart007/rs7-bridge-tracker-native/releases/latest/download/rs7BridgeTracker.apk'
+export const GITHUB_LATEST_RELEASE_URL =
+  'https://api.github.com/repos/richardstuart007/rs7-bridge-tracker-native/releases/latest'
