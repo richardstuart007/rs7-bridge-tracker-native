@@ -8,10 +8,15 @@
 //      buildSnapshotIndex — builds the lookups once per loaded snapshot (SnapshotIndex)
 //      searchPlayers      — players whose pl_name contains the typed text
 //      latestEvents       — the newest events (an event's rounds are one row)
-//      playerHistory      — a player's (or one pair's) sessions, newest first
+//      playerHistory      — a player's (or one pair's) sessions, newest first, with place
+//      filterHistory      — the History rows that pass the History filters
 //      recentForm         — all-time and recent average per scoring type, for a player
-//      playerPartners     — one row per partner of a player
+//      mostPlayedScoreType — the scoring type a player has played most (Partners' default)
+//      playerPartners     — one row per partner of a player, for one scoring type
 //      playerStats        — a player's ta1 rows
+//      listPlayers        — the Players list: every player passing its filters, A–Z
+//      rankPlayers        — Rankings, Players: ta1 rows for one group / period / scoring type
+//      rankPartners       — Rankings, Partnerships: the same from ta2
 //      findPaid           — the pa_paid of two players' partnership, or null
 //      pairStats          — a partnership's ta2 rows
 //      sessionResults     — a session's pairs with their place
@@ -20,17 +25,27 @@
 //  2) NOTES
 //    An event is the sessions with the same se_date, se_club_nzb and se_event_name; its rounds
 //    are in se_run_id order (web getEventRounds / getLatestEvents).
-//    History, recent form and partner counts leave out summary sessions (se_is_summary true),
-//    as the web's recent form does. Places use RANK: tied scores share a place, a null score
-//    comes last (web /api/sessions/[id]/results).
+//    Recent form and partners leave out summary sessions (se_is_summary true), as the web does;
+//    History includes them (the web's Player History shows them with a Summary badge). Places
+//    use RANK: tied scores share a place, a null score comes last (web
+//    /api/sessions/[id]/results).
+//    The Players list, Rankings and History filters copy the web's rules (rs7-bridge-tracker
+//    /api/admin/players, /api/rankings, ResultsHistory) — see PLAN_web-parity's Rules.
 //
 //  3) CHANGE HISTORY
 //    2026-12-24 — new (plan step 6)
+//    2026-12-26 — History includes summary sessions and gives each row its place and club;
+//                 filterHistory, mostPlayedScoreType, listPlayers, rankPlayers, rankPartners
+//                 new; playerPartners takes a scoring type and gives the average
 //==============================================================================================
 
 import {
+  FILTER_ALL,
+  HISTORY_SUMMARY_ONLY,
   PLAYER_SEARCH_MAX_RESULTS,
   PLAYER_SEARCH_MIN_CHARS,
+  RANK_NONE,
+  RANK_NONE_VALUES,
   RECENT_FORM_SESSIONS,
   SCORING_TYPES,
   STATS_GROUP_ALL,
@@ -74,6 +89,24 @@ export type HistoryRow = {
   re_paid: number
   re_score_value: number | null
   partner: table_Players | null
+  cl_club: string
+  place: number | null
+  pairs: number
+}
+
+//
+//  History filters (web ResultsHistory): an empty Set or FILTER_ALL means no filter
+//
+export type HistoryFilters = {
+  se_date_from: string
+  se_day_of_week: string
+  partner_plid: Set<string>
+  se_event_name: string
+  se_club_nzb: Set<string>
+  se_tournament: Set<string>
+  se_event_type: Set<string>
+  se_is_summary: string
+  se_score_type: string
 }
 
 export type RecentFormRow = {
@@ -86,7 +119,76 @@ export type PartnerRow = {
   partner: table_Players
   pa_paid: number
   sessions: number
+  score_avg: number
   last_se_date: string
+}
+
+//
+//  Players list filters (web /api/admin/players): text and number boxes are '' when unused;
+//  an empty Set means no filter
+//
+export type PlayerListFilters = {
+  pl_name: string
+  pl_player_nzb: string
+  pl_rank: Set<string>
+  pl_grade: Set<string>
+  pl_club_nzb: Set<string>
+  pl_rating_min: string
+  pl_a_points_min: string
+  a1_sessions_min: string
+  members_only: boolean
+}
+
+export type PlayerListRow = {
+  player: table_Players
+  cl_club: string
+  a1_sessions: number
+  a1_avg_pct: number
+}
+
+//
+//  Rankings choices and filters (web /api/rankings); myPlids is null when "My players only" is
+//  off
+//
+export type RankingChoice = {
+  group: string
+  period: string
+  score_type: string
+  sessions_min: number
+}
+
+export type RankPlayersFilters = {
+  pl_name: string
+  pl_player_nzb: string
+  pl_grade: Set<string>
+  pl_club_nzb: Set<string>
+  myPlids: Set<number> | null
+}
+
+export type RankPartnersFilters = {
+  pl_name1: string
+  pl_player_nzb1: string
+  pl_name2: string
+  pl_player_nzb2: string
+  myPlids: Set<number> | null
+}
+
+export type RankPlayerRow = {
+  player: table_Players
+  cl_club: string
+  stats: table_PlayerStats
+}
+
+export type RankPartnerRow = {
+  pa_paid: number
+  player1: table_Players
+  player2: table_Players
+  stats: table_PartnerStats
+}
+
+export type Ranking<Row> = {
+  rows: Row[]
+  group_total: number | null
 }
 
 export type SessionResultRow = {
@@ -197,7 +299,8 @@ export function latestEvents(index: SnapshotIndex, limit: number): EventRow[] {
 //  Params:  index       — the snapshot
 //           pl_plid     — the player
 //           pl_plid_partner — only this partner's sessions, or null for every partner
-//  Returns: one row per session played (summaries left out), newest first
+//  Returns: one row per session played, summaries included, newest first, each with the
+//           pair's place among the session's pairs
 //----------------------------------------------------------------------------------
 export function playerHistory(index: SnapshotIndex, pl_plid: number, pl_plid_partner: number | null): HistoryRow[] {
   const rows: HistoryRow[] = []
@@ -207,12 +310,53 @@ export function playerHistory(index: SnapshotIndex, pl_plid: number, pl_plid_par
     const partner = partnerPlid === null ? null : (index.playerByPlid.get(partnerPlid) ?? null)
     for (const result of index.resultsByPaid.get(pa_paid) ?? []) {
       const session = result.re_seid === null ? undefined : index.sessionBySeid.get(result.re_seid)
-      if (session === undefined || session.se_is_summary === true) continue
-      rows.push({ session, re_paid: pa_paid, re_score_value: result.re_score_value, partner })
+      if (session === undefined) continue
+      const sessionPairs = index.resultsBySeid.get(session.se_seid) ?? []
+      const places = rankPlaces(sessionPairs)
+      rows.push({
+        session,
+        re_paid: pa_paid,
+        re_score_value: result.re_score_value,
+        partner,
+        cl_club: index.clubByNzb.get(session.se_club_nzb) ?? '',
+        place: places.get(pa_paid) ?? null,
+        pairs: sessionPairs.length
+      })
     }
   }
   rows.sort(newestFirst)
   return rows
+}
+
+//----------------------------------------------------------------------------------
+//  filterHistory — the History rows passing every History filter (web ResultsHistory)
+//  Params:  rows    — the rows (playerHistory)
+//           filters — the filter values; empty / FILTER_ALL means that filter is off
+//  Returns: the rows that pass, in the same order
+//----------------------------------------------------------------------------------
+export function filterHistory(rows: HistoryRow[], filters: HistoryFilters): HistoryRow[] {
+  const eventText = filters.se_event_name.trim().toLowerCase()
+  const passing = rows.filter(row => {
+    const session = row.session
+    const partnerPlid = row.partner === null ? '' : String(row.partner.pl_plid)
+    //
+    //  The tournament group is the letter ending se_tournament (web: /[ABC]$/i)
+    //
+    const group = (session.se_tournament ?? '').match(/[ABC]$/i)?.[0]?.toUpperCase() ?? ''
+    const passes =
+      (filters.se_date_from === '' || session.se_date.slice(0, 10) >= filters.se_date_from) &&
+      (filters.se_day_of_week === FILTER_ALL || session.se_day_of_week === filters.se_day_of_week) &&
+      (filters.partner_plid.size === 0 || filters.partner_plid.has(partnerPlid)) &&
+      (eventText === '' || (session.se_event_name ?? '').toLowerCase().includes(eventText)) &&
+      (filters.se_club_nzb.size === 0 || filters.se_club_nzb.has(String(session.se_club_nzb))) &&
+      (filters.se_tournament.size === 0 || filters.se_tournament.has(group)) &&
+      (filters.se_event_type.size === 0 || filters.se_event_type.has(session.se_event_type)) &&
+      (filters.se_is_summary === FILTER_ALL ||
+        (filters.se_is_summary === HISTORY_SUMMARY_ONLY ? session.se_is_summary === true : session.se_is_summary !== true)) &&
+      (filters.se_score_type === FILTER_ALL || session.se_score_type === filters.se_score_type)
+    return passes
+  })
+  return passing
 }
 
 //----------------------------------------------------------------------------------
@@ -223,7 +367,10 @@ export function playerHistory(index: SnapshotIndex, pl_plid: number, pl_plid_par
 //  Returns: one row per scoring type played, in SCORING_TYPES order
 //----------------------------------------------------------------------------------
 export function recentForm(index: SnapshotIndex, pl_plid: number): RecentFormRow[] {
-  const history = playerHistory(index, pl_plid, null)
+  //
+  //  Summary sessions are left out, as the web's recent form does
+  //
+  const history = playerHistory(index, pl_plid, null).filter(row => row.session.se_is_summary !== true)
   const rows: RecentFormRow[] = []
   for (const se_score_type of SCORING_TYPES) {
     const scores = history
@@ -240,26 +387,53 @@ export function recentForm(index: SnapshotIndex, pl_plid: number): RecentFormRow
 }
 
 //----------------------------------------------------------------------------------
-//  playerPartners — one row per partner a player has played with
+//  mostPlayedScoreType — the scoring type a player has the most sessions in (summaries left
+//  out), the Partners list's starting choice (web mostPlayedScoreType)
 //  Params:  index   — the snapshot
 //           pl_plid — the player
-//  Returns: most sessions first, then the most recent
+//  Returns: the scoring type; ties go to the first in SCORING_TYPES; MP when none played
 //----------------------------------------------------------------------------------
-export function playerPartners(index: SnapshotIndex, pl_plid: number): PartnerRow[] {
+export function mostPlayedScoreType(index: SnapshotIndex, pl_plid: number): string {
+  const counts = new Map<string, number>()
+  for (const row of playerHistory(index, pl_plid, null)) {
+    if (row.session.se_is_summary === true) continue
+    counts.set(row.session.se_score_type, (counts.get(row.session.se_score_type) ?? 0) + 1)
+  }
+  let best: string = SCORING_TYPES[0]
+  for (const se_score_type of SCORING_TYPES) {
+    if ((counts.get(se_score_type) ?? 0) > (counts.get(best) ?? 0)) best = se_score_type
+  }
+  return best
+}
+
+//----------------------------------------------------------------------------------
+//  playerPartners — one row per partner a player has played with in one scoring type:
+//  sessions, average and last date (web PartnersTable buildPartners)
+//  Params:  index         — the snapshot
+//           pl_plid       — the player
+//           se_score_type — the scoring type
+//  Returns: the rows, unsorted (the screen sorts them); summaries left out; a null score
+//           counts as 0 in the average, as on the web
+//----------------------------------------------------------------------------------
+export function playerPartners(index: SnapshotIndex, pl_plid: number, se_score_type: string): PartnerRow[] {
   const rows: PartnerRow[] = []
   for (const pa_paid of index.paidsByPlid.get(pl_plid) ?? []) {
     const partnerPlid = otherPlid(index.partnerByPaid.get(pa_paid), pl_plid)
     const partner = partnerPlid === null ? undefined : index.playerByPlid.get(partnerPlid)
     if (partner === undefined) continue
-    const dates = (index.resultsByPaid.get(pa_paid) ?? [])
-      .map(result => (result.re_seid === null ? undefined : index.sessionBySeid.get(result.re_seid)))
-      .filter((session): session is table_Sessions => session !== undefined && session.se_is_summary !== true)
-      .map(session => session.se_date)
-    if (dates.length === 0) continue
-    const last_se_date = dates.reduce((latest, date) => (date > latest ? date : latest))
-    rows.push({ partner, pa_paid, sessions: dates.length, last_se_date })
+    let sessions = 0
+    let total = 0
+    let last_se_date = ''
+    for (const result of index.resultsByPaid.get(pa_paid) ?? []) {
+      const session = result.re_seid === null ? undefined : index.sessionBySeid.get(result.re_seid)
+      if (session === undefined || session.se_is_summary === true || session.se_score_type !== se_score_type) continue
+      sessions += 1
+      total += result.re_score_value ?? 0
+      if (session.se_date > last_se_date) last_se_date = session.se_date
+    }
+    if (sessions === 0) continue
+    rows.push({ partner, pa_paid, sessions, score_avg: total / sessions, last_se_date })
   }
-  rows.sort((a, b) => b.sessions - a.sessions || b.last_se_date.localeCompare(a.last_se_date))
   return rows
 }
 
@@ -308,13 +482,10 @@ export function pairStats(index: SnapshotIndex, pa_paid: number): table_PartnerS
 //----------------------------------------------------------------------------------
 export function sessionResults(index: SnapshotIndex, se_seid: number): SessionResultRow[] {
   const results = [...(index.resultsBySeid.get(se_seid) ?? [])]
-  results.sort((a, b) => (b.re_score_value ?? -Infinity) - (a.re_score_value ?? -Infinity))
-  const rows = results.map((result, i) => {
-    //
-    //  RANK: a pair tied with the one above takes its place; otherwise its position
-    //
-    const tiedAbove = results.findIndex(other => other.re_score_value === result.re_score_value)
-    const place = (tiedAbove === -1 ? i : tiedAbove) + 1
+  results.sort(bestScoreFirst)
+  const places = rankPlaces(results)
+  const rows = results.map(result => {
+    const place = places.get(result.re_paid) ?? 0
     const pair = index.partnerByPaid.get(result.re_paid)
     const pl_plid1 = pair?.pa_plid1 ?? 0
     const pl_plid2 = pair?.pa_plid2 ?? 0
@@ -330,6 +501,127 @@ export function sessionResults(index: SnapshotIndex, se_seid: number): SessionRe
     return row
   })
   return rows
+}
+
+//----------------------------------------------------------------------------------
+//  listPlayers — the Players list (web /api/admin/players): every player passing the
+//  filters, with their all-groups all-time MP average and total sessions
+//  Params:  index   — the snapshot
+//           filters — the Players filters
+//  Returns: the rows, by pl_name A–Z
+//----------------------------------------------------------------------------------
+export function listPlayers(index: SnapshotIndex, filters: PlayerListFilters): PlayerListRow[] {
+  const nameText = filters.pl_name.trim().toLowerCase()
+  const nzbText = filters.pl_player_nzb.trim()
+  const ratingMin = numberOrNull(filters.pl_rating_min)
+  const aPointsMin = numberOrNull(filters.pl_a_points_min)
+  const sessionsMin = numberOrNull(filters.a1_sessions_min)
+  const rows: PlayerListRow[] = []
+  for (const player of index.data.tpl_players) {
+    if (nameText !== '' && !player.pl_name.toLowerCase().includes(nameText)) continue
+    if (nzbText !== '' && !String(player.pl_player_nzb).includes(nzbText)) continue
+    if (filters.members_only && !(player.pl_player_nzb > 0)) continue
+    if (filters.pl_rank.size > 0 && !filters.pl_rank.has(rankChoice(player.pl_rank))) continue
+    if (filters.pl_grade.size > 0 && !filters.pl_grade.has(player.pl_grade)) continue
+    if (filters.pl_club_nzb.size > 0 && !filters.pl_club_nzb.has(String(player.pl_club_nzb))) continue
+    if (ratingMin !== null && !(player.pl_rating >= ratingMin)) continue
+    if (aPointsMin !== null && !(player.pl_a_points >= aPointsMin)) continue
+    //
+    //  Web: SUM(a1_sessions) and the MP a1_score_avg over the all-groups, all-time rows
+    //
+    let a1_sessions = 0
+    let a1_avg_pct = 0
+    for (const stats of index.playerStatsByPlid.get(player.pl_plid) ?? []) {
+      if (stats.a1_group !== STATS_GROUP_ALL || stats.a1_period !== STATS_PERIOD_ALL) continue
+      a1_sessions += stats.a1_sessions
+      if (stats.a1_score_type === 'MP') a1_avg_pct = stats.a1_score_avg
+    }
+    if (sessionsMin !== null && !(a1_sessions >= sessionsMin)) continue
+    rows.push({ player, cl_club: index.clubByNzb.get(player.pl_club_nzb) ?? '', a1_sessions, a1_avg_pct })
+  }
+  rows.sort((a, b) => a.player.pl_name.localeCompare(b.player.pl_name))
+  return rows
+}
+
+//----------------------------------------------------------------------------------
+//  rankPlayers — Rankings, Players (web /api/rankings): the ta1 rows for one group, period
+//  and scoring type with at least the minimum sessions, passing the filters
+//  Params:  index   — the snapshot
+//           choice  — group, period, scoring type and minimum sessions
+//           filters — name, NZ number, grade, club, My players only
+//  Returns: the rows by a1_score_avg, highest first, and the group's stored total
+//----------------------------------------------------------------------------------
+export function rankPlayers(index: SnapshotIndex, choice: RankingChoice, filters: RankPlayersFilters): Ranking<RankPlayerRow> {
+  const nameText = filters.pl_name.trim().toLowerCase()
+  const nzbText = filters.pl_player_nzb.trim()
+  const rows: RankPlayerRow[] = []
+  let group_total: number | null = null
+  for (const stats of index.data.ta1_player_stats) {
+    if (stats.a1_group !== choice.group || stats.a1_period !== choice.period || stats.a1_score_type !== choice.score_type) continue
+    if (group_total === null && stats.a1_group_total !== null) group_total = stats.a1_group_total
+    if (stats.a1_sessions < choice.sessions_min) continue
+    const player = index.playerByPlid.get(stats.a1_plid)
+    if (player === undefined) continue
+    if (nameText !== '' && !player.pl_name.toLowerCase().includes(nameText)) continue
+    if (nzbText !== '' && !String(player.pl_player_nzb).includes(nzbText)) continue
+    if (filters.pl_grade.size > 0 && !filters.pl_grade.has(player.pl_grade)) continue
+    if (filters.pl_club_nzb.size > 0 && !filters.pl_club_nzb.has(String(player.pl_club_nzb))) continue
+    if (filters.myPlids !== null && !filters.myPlids.has(player.pl_plid)) continue
+    rows.push({ player, cl_club: index.clubByNzb.get(player.pl_club_nzb) ?? '', stats })
+  }
+  rows.sort((a, b) => b.stats.a1_score_avg - a.stats.a1_score_avg)
+  const ranking = { rows, group_total }
+  return ranking
+}
+
+//----------------------------------------------------------------------------------
+//  rankPartners — Rankings, Partnerships (web /api/rankings): the ta2 rows for one group,
+//  period and scoring type with at least the minimum sessions, passing the filters. Player 1
+//  is the pair's name that comes first A–Z, however the pair is stored
+//  Params:  index   — the snapshot
+//           choice  — group, period, scoring type and minimum sessions
+//           filters — each player's name and NZ number, My players only (either player)
+//  Returns: the rows by a2_score_avg, highest first, and the group's stored total
+//----------------------------------------------------------------------------------
+export function rankPartners(index: SnapshotIndex, choice: RankingChoice, filters: RankPartnersFilters): Ranking<RankPartnerRow> {
+  const name1Text = filters.pl_name1.trim().toLowerCase()
+  const nzb1Text = filters.pl_player_nzb1.trim()
+  const name2Text = filters.pl_name2.trim().toLowerCase()
+  const nzb2Text = filters.pl_player_nzb2.trim()
+  const rows: RankPartnerRow[] = []
+  let group_total: number | null = null
+  for (const stats of index.data.ta2_partner_stats) {
+    if (stats.a2_group !== choice.group || stats.a2_period !== choice.period || stats.a2_score_type !== choice.score_type) continue
+    if (group_total === null && stats.a2_group_total !== null) group_total = stats.a2_group_total
+    if (stats.a2_sessions < choice.sessions_min) continue
+    const pair = index.partnerByPaid.get(stats.a2_paid)
+    const stored1 = pair === undefined ? undefined : index.playerByPlid.get(pair.pa_plid1)
+    const stored2 = pair === undefined ? undefined : index.playerByPlid.get(pair.pa_plid2)
+    if (stored1 === undefined || stored2 === undefined) continue
+    const inOrder = stored1.pl_name <= stored2.pl_name
+    const player1 = inOrder ? stored1 : stored2
+    const player2 = inOrder ? stored2 : stored1
+    if (name1Text !== '' && !player1.pl_name.toLowerCase().includes(name1Text)) continue
+    if (nzb1Text !== '' && !String(player1.pl_player_nzb).includes(nzb1Text)) continue
+    if (name2Text !== '' && !player2.pl_name.toLowerCase().includes(name2Text)) continue
+    if (nzb2Text !== '' && !String(player2.pl_player_nzb).includes(nzb2Text)) continue
+    if (filters.myPlids !== null && !filters.myPlids.has(player1.pl_plid) && !filters.myPlids.has(player2.pl_plid)) continue
+    rows.push({ pa_paid: stats.a2_paid, player1, player2, stats })
+  }
+  rows.sort((a, b) => b.stats.a2_score_avg - a.stats.a2_score_avg)
+  const ranking = { rows, group_total }
+  return ranking
+}
+
+//----------------------------------------------------------------------------------
+//  rankChoice — the Rank filter choice a pl_rank value belongs to: RANK_NONE_VALUES (any case)
+//  count as RANK_NONE (web normalizeRank)
+//  Params:  pl_rank — the stored rank
+//  Returns: the choice
+//----------------------------------------------------------------------------------
+export function rankChoice(pl_rank: string): string {
+  const choice = RANK_NONE_VALUES.includes((pl_rank ?? '').toLowerCase()) ? RANK_NONE : pl_rank
+  return choice
 }
 
 //----------------------------------------------------------------------------------
@@ -374,6 +666,49 @@ function otherPlid(pair: table_Partners | undefined, pl_plid: number): number | 
   if (pair === undefined) return null
   const other = pair.pa_plid1 === pl_plid ? pair.pa_plid2 : pair.pa_plid1
   return other
+}
+
+//----------------------------------------------------------------------------------
+//  bestScoreFirst — sort order for a session's results: highest score first, a null score last
+//  Params:  a, b — two results
+//  Returns: the comparison
+//----------------------------------------------------------------------------------
+function bestScoreFirst(a: table_Results, b: table_Results): number {
+  const order = (b.re_score_value ?? -Infinity) - (a.re_score_value ?? -Infinity)
+  return order
+}
+
+//----------------------------------------------------------------------------------
+//  rankPlaces — each pair's place in one session (RANK): tied scores share the place of the
+//  first of them, a null score comes last
+//  Params:  results — the session's results, any order
+//  Returns: place by re_paid, from 1
+//----------------------------------------------------------------------------------
+function rankPlaces(results: table_Results[]): Map<number, number> {
+  const ordered = [...results].sort(bestScoreFirst)
+  const places = new Map<number, number>()
+  let place = 0
+  ordered.forEach((result, i) => {
+    //
+    //  A pair tied with the one above keeps that place; otherwise its position
+    //
+    const tiedWithAbove = i > 0 && ordered[i - 1].re_score_value === result.re_score_value
+    if (!tiedWithAbove) place = i + 1
+    places.set(result.re_paid, place)
+  })
+  return places
+}
+
+//----------------------------------------------------------------------------------
+//  numberOrNull — a filter box's number, or null when it is empty or not a number
+//  Params:  text — what was typed
+//  Returns: the number, or null
+//----------------------------------------------------------------------------------
+function numberOrNull(text: string): number | null {
+  const trimmed = text.trim()
+  const value = trimmed === '' ? null : Number(trimmed)
+  const result = value === null || Number.isNaN(value) ? null : value
+  return result
 }
 
 //----------------------------------------------------------------------------------

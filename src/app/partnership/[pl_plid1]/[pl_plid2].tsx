@@ -1,7 +1,8 @@
 //==============================================================================================
 //  1) DESCRIPTION
-//    PartnershipScreen — one pair: a box naming both players (each tappable below as a row to
-//    their own screen), then a History / Stats switch. History lists the pair's sessions (tap:
+//    PartnershipScreen — one pair: a box naming both players with sessions together and the
+//    average per scoring type, the two players (each tappable to their own screen), then a
+//    History / Stats switch. History lists the pair's sessions with filters and place (tap:
 //    the session, the pair highlighted); Stats lists the pair's ta2 rows.
 //
 //    Parameters (route):
@@ -9,10 +10,13 @@
 //      pl_plid2 — their partner
 //
 //  2) NOTES
-//    The web app's /player/[id]?partner= view, without the graph or filters.
+//    The web app's /player/[id]?partner= view, without the graph or export. The web has no
+//    Stats tab for a pair; the app keeps its own.
 //
 //  3) CHANGE HISTORY
 //    2026-12-24 — new
+//    2026-12-26 — heading: sessions together and average per scoring type; History filters
+//                 and place through HistoryList (PLAN_web-parity)
 //==============================================================================================
 
 import { useState } from 'react'
@@ -25,7 +29,8 @@ import ListRow from '@/components/ListRow'
 import ScreenScroll from '@/components/ScreenScroll'
 import SectionTabs from '@/components/SectionTabs'
 import StatsList, { type StatsLine } from '@/components/StatsList'
-import { formatStatsDetail, formatStatsTitle } from '@/format'
+import { STATS_GROUP_ALL, STATS_PERIOD_ALL } from '@/constants'
+import { formatScoreValue, formatStatsDetail, formatStatsTitle } from '@/format'
 import { useSnapshot } from '@/snapshotContext'
 import { findPaid, pairStats, playerHistory, type SnapshotIndex } from '@/snapshotQueries'
 
@@ -58,10 +63,11 @@ export default function PartnershipScreen() {
   const historyRows = showHistory ? playerHistory(snapshot, pl_plid1, pl_plid2) : []
   const statsLines = showStats ? pairStatsLines(snapshot, pa_paid) : []
   const players = [player1, player2]
+  const headingLines = pairHeadingLines(snapshot, pa_paid, playerHistory(snapshot, pl_plid1, pl_plid2).length)
 
   return (
     <ScreenScroll gap={12}>
-      <InfoBox title={title} />
+      <InfoBox title={title} lines={headingLines} />
       <ListBox heading='Players'>
         {players.map(player => (
           <ListRow key={player.pl_plid} title={player.pl_name} detail={player.pl_grade} onPress={() => openPlayer(player.pl_plid)} />
@@ -72,6 +78,26 @@ export default function PartnershipScreen() {
       {showStats && <StatsList lines={statsLines} />}
     </ScreenScroll>
   )
+}
+
+//----------------------------------------------------------------------------------------------
+//  pairHeadingLines — the heading lines under the pair's names, as the web's partnership view
+//  Params:  snapshot      — the held snapshot
+//           pa_paid       — the partnership
+//           historyLength — the pair's history rows, used when there is no all-time ta2 row
+//  Returns: 'N sessions together', then 'MP avg: x' per scoring type played (all groups,
+//           all time)
+//----------------------------------------------------------------------------------------------
+function pairHeadingLines(snapshot: SnapshotIndex, pa_paid: number, historyLength: number): string[] {
+  const allTimeRows = pairStats(snapshot, pa_paid).filter(
+    row => row.a2_period === STATS_PERIOD_ALL && row.a2_group === STATS_GROUP_ALL
+  )
+  const a2_sessions = allTimeRows.length > 0 ? allTimeRows.reduce((sum, row) => sum + row.a2_sessions, 0) : historyLength
+  const averageLines = allTimeRows
+    .filter(row => row.a2_sessions > 0)
+    .map(row => `${row.a2_score_type} avg: ${formatScoreValue(row.a2_score_type, row.a2_score_avg)}`)
+  const lines = [`${a2_sessions} sessions together`, ...averageLines]
+  return lines
 }
 
 //----------------------------------------------------------------------------------------------

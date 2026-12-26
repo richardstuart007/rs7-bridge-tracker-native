@@ -1,19 +1,22 @@
 //==============================================================================================
 //  1) DESCRIPTION
-//    HomeScreen — the app's home screen: the snapshot box ("Results up to", when it was
-//    exported, the Download button), a player search, My players (starred, with recent form)
-//    and the latest events. With no snapshot held yet it shows only the box, saying to tap
-//    Download. Below, the installed app version; on Android, an update banner at the top when a
-//    newer release exists.
+//    HomeScreen — the app's home screen, in three tabs (once a snapshot is held): Home — the
+//    snapshot box ("Results up to", when it was exported, the Download button), a player
+//    search, My players (starred, with recent form) and the latest events; Players — every
+//    player with filters (PlayersTab); Rankings — players and partnerships (RankingsTab). With
+//    no snapshot held yet it shows only the box, saying to tap Download. Below, the installed
+//    app version; on Android, an update banner at the top when a newer release exists.
 //
 //  2) NOTES
 //    The newer-release check runs once when the screen first mounts (Android GitHub APK only,
 //    never in the test build); any failure simply means no banner. Copied from
 //    rs7-bridgequiz-native's home screen.
-//    The web app's equivalent is HomeStart (search, My players, latest events).
+//    The web app's equivalent is HomePageClient's Home / Players / Rankings tabs (its Sessions
+//    tab is out of scope).
 //
 //  3) CHANGE HISTORY
 //    2026-12-24 — new
+//    2026-12-26 — Home / Players / Rankings tabs (PLAN_web-parity)
 //==============================================================================================
 
 import { useEffect, useState } from 'react'
@@ -24,7 +27,10 @@ import ActionButton from '@/components/ActionButton'
 import InfoBox from '@/components/InfoBox'
 import ListBox from '@/components/ListBox'
 import ListRow from '@/components/ListRow'
+import PlayersTab from '@/components/PlayersTab'
+import RankingsTab from '@/components/RankingsTab'
 import ScreenScroll from '@/components/ScreenScroll'
+import SectionTabs from '@/components/SectionTabs'
 import UpdateBanner from '@/components/UpdateBanner'
 import { appVersion, isNewerVersion, latestReleaseVersion } from '@/appVersion'
 import { APP_BAR_COLOR, APP_FONTS, HOME_LATEST_SESSIONS_LIMIT, PLAYER_SEARCH_MIN_CHARS, TEST_BUILD } from '@/constants'
@@ -33,9 +39,15 @@ import { useMyPlayers } from '@/myPlayersContext'
 import { useSnapshot } from '@/snapshotContext'
 import { latestEvents, recentForm, searchPlayers, type SnapshotIndex } from '@/snapshotQueries'
 
+const TAB_HOME = 'Home'
+const TAB_PLAYERS = 'Players'
+const TAB_RANKINGS = 'Rankings'
+const TABS = [TAB_HOME, TAB_PLAYERS, TAB_RANKINGS] as const
+
 export default function HomeScreen() {
   const [latestVersion, setLatestVersion] = useState<string | null>(null)
   const [searchText, setSearchText] = useState('')
+  const [tab, setTab] = useState<string>(TAB_HOME)
 
   const { snapshot, status, downloadError, downloadSnapshot } = useSnapshot()
   const { myPlids } = useMyPlayers()
@@ -62,21 +74,35 @@ export default function HomeScreen() {
   const downloadErrorText = downloadError ?? ''
 
   const hasSnapshot = snapshot !== null
-  const searchRows = snapshot === null ? [] : searchPlayers(snapshot, searchText)
+  //
+  //  Without a snapshot only the Home tab's box shows
+  //
+  const isHome = !hasSnapshot || tab === TAB_HOME
+  const showHomeLists = hasSnapshot && isHome
+  const showPlayersTab = hasSnapshot && tab === TAB_PLAYERS
+  const showRankingsTab = hasSnapshot && tab === TAB_RANKINGS
+  const searchRows = snapshot === null || !isHome ? [] : searchPlayers(snapshot, searchText)
   const showSearchRows = searchText.trim().length >= PLAYER_SEARCH_MIN_CHARS
   const showNoMatch = showSearchRows && searchRows.length === 0
-  const myPlayerRows = snapshot === null ? [] : myPlayerLines(snapshot, myPlids)
-  const showMyPlayers = myPlayerRows.length > 0
-  const eventRows = snapshot === null ? [] : eventLines(snapshot)
+  const myPlayerRows = snapshot === null || !isHome ? [] : myPlayerLines(snapshot, myPlids)
+  const showMyPlayers = isHome && myPlayerRows.length > 0
+  const eventRows = snapshot === null || !isHome ? [] : eventLines(snapshot)
+  const playersTab = showPlayersTab && snapshot !== null ? <PlayersTab snapshot={snapshot} /> : null
+  const rankingsTab = showRankingsTab && snapshot !== null ? <RankingsTab snapshot={snapshot} /> : null
 
   return (
     <ScreenScroll gap={12}>
       {showUpdateBanner && <UpdateBanner latestVersion={bannerVersion} onPress={openUpdate} />}
-      <InfoBox title={boxTitle} lines={boxLines}>
-        <ActionButton label={downloadLabel} onPress={downloadSnapshot} disabled={isBusy} />
-        {showDownloadError && <Text style={styles.error}>{downloadErrorText}</Text>}
-      </InfoBox>
-      {hasSnapshot && (
+      {hasSnapshot && <SectionTabs choices={TABS} selected={tab} onSelect={setTab} />}
+      {isHome && (
+        <InfoBox title={boxTitle} lines={boxLines}>
+          <ActionButton label={downloadLabel} onPress={downloadSnapshot} disabled={isBusy} />
+          {showDownloadError && <Text style={styles.error}>{downloadErrorText}</Text>}
+        </InfoBox>
+      )}
+      {playersTab}
+      {rankingsTab}
+      {showHomeLists && (
         <ListBox heading='Find a player'>
           <TextInput
             style={styles.search}
@@ -99,7 +125,7 @@ export default function HomeScreen() {
           ))}
         </ListBox>
       )}
-      {hasSnapshot && (
+      {showHomeLists && (
         <ListBox heading='Latest events'>
           {eventRows.map(row => (
             <ListRow key={row.se_seid} title={row.title} detail={row.detail} onPress={() => openSession(row.se_seid)} />

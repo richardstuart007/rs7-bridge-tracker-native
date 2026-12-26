@@ -41,6 +41,21 @@
 //                                 many again
 //    STATS_PERIOD_LABELS        — how each a1_period / a2_period value is shown
 //
+//    PLAYERS_MEMBERS_ONLY_DEFAULT — the Players list's "Members only" (pl_player_nzb > 0) starts
+//                                   on (web: excludeNzb0 defaults to true)
+//    TOURNAMENT_GROUPS            — the a1_group / a2_group values other than STATS_GROUP_ALL,
+//                                   and the letter ending se_tournament (web)
+//    RANKING_SESSIONS_MIN_OPTIONS / _XIMP — Rankings, Players: the minimum-sessions choices for
+//                                   MP and VP, and for XIMP; the first is the default (web)
+//    RANKING_PARTNER_SESSIONS_MIN_OPTIONS / _XIMP — the same for Partnerships (web)
+//    DAYS_OF_WEEK                 — the se_day_of_week values, in week order (web)
+//    RANK_NONE / RANK_NONE_VALUES — pl_rank values shown and filtered as one "No Rank" choice
+//                                   (web normalizeRank)
+//    FILTER_ALL                   — a one-choice filter's "no filter" value (History's day,
+//                                   summary and scoring choices; web: 'all')
+//    HISTORY_SUMMARY_ONLY / HISTORY_SESSIONS_ONLY — History's summary choice: only summary
+//                                   rows / only session rows (web: 'summary' / 'session')
+//
 //    ANDROID_APK_URL           — fixed public download of the newest Android release (GitHub
 //                                "latest" release asset); never change
 //    GITHUB_LATEST_RELEASE_URL — GitHub API address of the newest release, read by the update
@@ -57,6 +72,7 @@
 //    2026-12-23 — new: TEST_BUILD, top bar and font values copied from rs7-bridgequiz-native
 //    2026-12-24 — snapshot, list colours and web values added (plan step 4); release links
 //                 (plan step 9)
+//    2026-12-26 — Players, Rankings and History filter values (PLAN_web-parity)
 //==============================================================================================
 
 export const TEST_BUILD = __DEV__ || process.env.EXPO_PUBLIC_DISTRIBUTION === 'test'
@@ -98,6 +114,19 @@ export const STATS_PERIOD_LABELS: Record<string, string> = {
   [STATS_PERIOD_ALL]: 'All time',
   [STATS_PERIOD_RECENT]: 'Last 12 months'
 }
+
+export const PLAYERS_MEMBERS_ONLY_DEFAULT = true
+export const TOURNAMENT_GROUPS = ['A', 'B', 'C'] as const
+export const RANKING_SESSIONS_MIN_OPTIONS = [30, 50, 100, 200]
+export const RANKING_SESSIONS_MIN_OPTIONS_XIMP = [1, 3, 5]
+export const RANKING_PARTNER_SESSIONS_MIN_OPTIONS = [10, 20, 50]
+export const RANKING_PARTNER_SESSIONS_MIN_OPTIONS_XIMP = [1, 3, 5]
+export const DAYS_OF_WEEK = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
+export const RANK_NONE = 'No Rank'
+export const RANK_NONE_VALUES = ['n/a', 'no rank', 'unknown', '']
+export const FILTER_ALL = 'all'
+export const HISTORY_SUMMARY_ONLY = 'summary'
+export const HISTORY_SESSIONS_ONLY = 'session'
 
 export const ANDROID_APK_URL =
   'https://github.com/richardstuart007/rs7-bridge-tracker-native/releases/latest/download/rs7BridgeTracker.apk'
