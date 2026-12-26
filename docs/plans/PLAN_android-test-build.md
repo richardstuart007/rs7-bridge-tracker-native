@@ -29,22 +29,28 @@ rs7-bridgequiz-native / rs7-bridgeschool-native (GitHub Actions "Android build" 
       already in app.json):
       eas init
       It creates the EAS project and writes `extra.eas.projectId` into `app.json`.
-- [ ] 2. User creates the Android signing key on Expo (the workflow builds with
+- [x] 2. (Not needed: EAS created the key during the first build.) User creates the Android signing key on Expo (the workflow builds with
       `--non-interactive`, which can't create a new key; needs confirming — skip if `eas init`
       or Expo says one exists). User runs and picks Android → preview → set up a new keystore:
       eas credentials
-- [ ] 3. Claude checks the `app.json` change (projectId only), then the user sends #commit so
+- [x] 3. Claude checks the `app.json` change (projectId only), then the user sends #commit so
       GitHub builds a commit that has the projectId.
-- [ ] 4. User adds the Expo access token as a repo secret (same token as the other native apps,
+- [x] 4. User adds the Expo access token as a repo secret (same token as the other native apps,
       or a new one from expo.dev → Access tokens):
       gh secret set EXPO_TOKEN --repo richardstuart007/rs7-bridge-tracker-native
-- [ ] 5. User starts the build: GitHub → rs7-bridge-tracker-native → Actions → Android build →
+- [x] 5. User starts the build: GitHub → rs7-bridge-tracker-native → Actions → Android build →
       Run workflow, with the inputs agreed above. Claude watches the run with gh and reports
       where it failed, if it does.
 - [ ] 6. On the phone: open the fixed link in the browser, download, allow install from the
       browser if asked, install.
 - [ ] 7. Phone checks (from the archived PLAN_snapshot-prototype Testing list, step 11 there):
       Download, size and time, reopen, search, player, partners, stats, sessions, flight mode.
+- [x] 8. (Done: run 51849612125 succeeded; release v0.1.2 marked Latest; fixed link answers
+      200.) First release (user asked, 2026-12-26, so the dashboard's link works): v0.1.2 from
+      commit 17a8d22, started by Claude with the workflow directly (purpose release, profile
+      preview) — `npm run release:android` refuses while this plan file is uncommitted. Fixed
+      link for rs7-dashboard's Android Download card:
+      https://github.com/richardstuart007/rs7-bridge-tracker-native/releases/latest/download/rs7BridgeTracker.apk
 
 ## Changes
 ### Step 1 — app.json (run by Claude, 2026-12-25)
@@ -54,3 +60,19 @@ rs7-bridgequiz-native / rs7-bridgeschool-native (GitHub Actions "Android build" 
   `extra.eas.projectId` 4f323a92-2447-45ab-9199-76e29943a882 to app.json (the only change) and
   set the project icon on Expo.
 - Step 3's check done: the diff is the projectId only.
+
+### Step 3 — #commit 17a8d22 (2026-12-25)
+- Version 0.1.2 (package.json and app.json), projectId and this plan pushed. Plan left in
+  docs/plans (not archived) because steps 2 and 4–7 are still open.
+
+### Step 4 — EXPO_TOKEN (user, 2026-12-25)
+- New personal access token made on expo.dev, saved as repo secret EXPO_TOKEN (confirmed with
+  gh secret list).
+
+### Step 5 — first build (started by Claude, 2026-12-25)
+- `gh workflow run android-build.yml --ref main -f purpose=test -f profile=preview` →
+  run 51748604088 on commit 17a8d22:
+  https://github.com/richardstuart007/rs7-bridge-tracker-native/actions/runs/51748604088
+- Succeeded 08:01 UTC (~25 min). Pre-release "test" holds rs7BridgeTracker-test.apk
+  (91.5 MB); the fixed test link answers 200. No keystore problem, so step 2 wasn't needed
+  (EAS made the key itself).

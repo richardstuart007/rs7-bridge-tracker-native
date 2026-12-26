@@ -2,7 +2,7 @@
   "expo": {
     "name": "rs7 Bridge Tracker",
     "slug": "rs7-bridge-tracker-native",
-    "version": "0.1.2",
+    "version": "0.1.3",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "rs7bridgetrackernative",
