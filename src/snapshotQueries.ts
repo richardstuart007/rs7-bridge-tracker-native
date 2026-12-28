@@ -20,6 +20,7 @@
 //      findPaid           — the pa_paid of two players' partnership, or null
 //      pairStats          — a partnership's ta2 rows
 //      sessionResults     — a session's pairs with their place
+//      listSessions       — the tablet's Sessions list: every session passing its filters
 //      eventRounds        — every session of the event a session belongs to, in round order
 //
 //  2) NOTES
@@ -37,6 +38,8 @@
 //    2026-12-26 — History includes summary sessions and gives each row its place and club;
 //                 filterHistory, mostPlayedScoreType, listPlayers, rankPlayers, rankPartners
 //                 new; playerPartners takes a scoring type and gives the average
+//    2026-12-29 — listSessions (tablet Sessions tab); sessionResults gives both players' NZ
+//                 numbers (PLAN_performance-graphs step 7c)
 //==============================================================================================
 
 import {
@@ -199,6 +202,27 @@ export type SessionResultRow = {
   pl_name1: string
   pl_plid2: number
   pl_name2: string
+  pl_player_nzb1: number
+  pl_player_nzb2: number
+}
+
+//
+//  Sessions list filters (web getSessionsPaged): text boxes are '' when unused; an empty Set
+//  means no filter
+//
+export type SessionListFilters = {
+  se_date_from: string
+  se_day_of_week: Set<string>
+  se_tournament: Set<string>
+  se_score_type: Set<string>
+  se_is_summary: Set<string>
+  se_club_nzb: Set<string>
+  se_event_name: string
+}
+
+export type SessionListRow = {
+  session: table_Sessions
+  cl_club: string
 }
 
 //----------------------------------------------------------------------------------
@@ -496,10 +520,45 @@ export function sessionResults(index: SnapshotIndex, se_seid: number): SessionRe
       pl_plid1,
       pl_name1: index.playerByPlid.get(pl_plid1)?.pl_name ?? '',
       pl_plid2,
-      pl_name2: index.playerByPlid.get(pl_plid2)?.pl_name ?? ''
+      pl_name2: index.playerByPlid.get(pl_plid2)?.pl_name ?? '',
+      pl_player_nzb1: index.playerByPlid.get(pl_plid1)?.pl_player_nzb ?? 0,
+      pl_player_nzb2: index.playerByPlid.get(pl_plid2)?.pl_player_nzb ?? 0
     }
     return row
   })
+  return rows
+}
+
+//----------------------------------------------------------------------------------
+//  listSessions — the tablet's Sessions list (web getSessionsPaged): every session passing
+//  the filters
+//  Params:  index   — the snapshot
+//           filters — the Sessions filters; se_is_summary holds HISTORY_SUMMARY_ONLY and / or
+//                     HISTORY_SESSIONS_ONLY (both or neither = no filter)
+//  Returns: the rows, newest first (se_date, then se_run_id)
+//----------------------------------------------------------------------------------
+export function listSessions(index: SnapshotIndex, filters: SessionListFilters): SessionListRow[] {
+  const eventText = filters.se_event_name.trim().toLowerCase()
+  const dateFrom = filters.se_date_from.trim()
+  const summaryOnly = filters.se_is_summary.size === 1 && filters.se_is_summary.has(HISTORY_SUMMARY_ONLY)
+  const sessionsOnly = filters.se_is_summary.size === 1 && !filters.se_is_summary.has(HISTORY_SUMMARY_ONLY)
+  const rows: SessionListRow[] = []
+  for (const session of index.data.tse_sessions) {
+    //
+    //  The tournament group is the last letter of se_tournament (web: RIGHT(se_tournament, 1))
+    //
+    const group = (session.se_tournament ?? '').slice(-1).toUpperCase()
+    if (dateFrom !== '' && session.se_date.slice(0, 10) < dateFrom) continue
+    if (filters.se_day_of_week.size > 0 && !filters.se_day_of_week.has(session.se_day_of_week)) continue
+    if (filters.se_tournament.size > 0 && !filters.se_tournament.has(group)) continue
+    if (filters.se_score_type.size > 0 && !filters.se_score_type.has(session.se_score_type)) continue
+    if (summaryOnly && session.se_is_summary !== true) continue
+    if (sessionsOnly && session.se_is_summary === true) continue
+    if (filters.se_club_nzb.size > 0 && !filters.se_club_nzb.has(String(session.se_club_nzb))) continue
+    if (eventText !== '' && !(session.se_event_name ?? '').toLowerCase().includes(eventText)) continue
+    rows.push({ session, cl_club: index.clubByNzb.get(session.se_club_nzb) ?? '' })
+  }
+  rows.sort((a, b) => b.session.se_date.localeCompare(a.session.se_date) || b.session.se_run_id - a.session.se_run_id)
   return rows
 }
 

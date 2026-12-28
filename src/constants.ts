@@ -33,7 +33,6 @@
 //    STATS_GROUP_ALL            — the a1_group / a2_group value covering every tournament group
 //    HOME_LATEST_SESSIONS_LIMIT — events in Home's Latest events list; an event's rounds count
 //                                 as one (web)
-//    NZB_ORIGIN                 — nzbridge.co.nz, for the "View on nzbridge" link (web)
 //    PLAYER_SEARCH_MIN_CHARS    — letters typed before the player search lists anything
 //    PLAYER_SEARCH_MAX_RESULTS  — most names the player search lists
 //    MY_PLAYERS_FILENAME        — the file in the document folder holding the starred pl_plids
@@ -56,6 +55,23 @@
 //    HISTORY_SUMMARY_ONLY / HISTORY_SESSIONS_ONLY — History's summary choice: only summary
 //                                   rows / only session rows (web: 'summary' / 'session')
 //
+//    TABLET_MIN_SHORT_SIDE        — the tablet layout is used when the screen's shorter side is
+//                                   at least this (dp; Android's 10" tablet class), so turning
+//                                   the device never switches layout
+//    LAYOUT_FILENAME              — the file in the document folder holding the Layout setting
+//    LAYOUT_AUTO / _TABLET / _PHONE, LAYOUT_SETTINGS — the Layout setting's values: Auto (by
+//                                   screen size), always Tablet, always Phone
+//    TABLE_PAGE_SIZE              — rows per page in a tablet table at first (web ROWS_PER_PAGE)
+//    TABLE_ROWS_OPTIONS           — a tablet table's rows-per-page choices (web: rs7-shared
+//                                   MySelectRows_optionsDftShared)
+//    CONSISTENCY_LEVELS           — Player Stats' Consistency label: the first level whose max
+//                                   a1_pct_rank is under, with its colour (web; Tailwind green-600,
+//                                   yellow-600, orange-500, red-600)
+//    CONSISTENCY_MIN_SESSIONS     — the label shows only from this many sessions (web)
+//    CHART_HEIGHT_TABLET / _PHONE — the performance graph's height on a tablet (web) and phone;
+//                                   the tablet's empty graph panel uses it until the graphs are
+//                                   built
+//
 //    ANDROID_APK_URL           — fixed public download of the newest Android release (GitHub
 //                                "latest" release asset); never change
 //    GITHUB_LATEST_RELEASE_URL — GitHub API address of the newest release, read by the update
@@ -73,6 +89,8 @@
 //    2026-12-24 — snapshot, list colours and web values added (plan step 4); release links
 //                 (plan step 9)
 //    2026-12-26 — Players, Rankings and History filter values (PLAN_web-parity)
+//    2026-12-28 — NZB_ORIGIN removed with the "View on nzbridge" button
+//    2026-12-29 — tablet layout, table paging and Consistency values (PLAN_performance-graphs)
 //==============================================================================================
 
 export const TEST_BUILD = __DEV__ || process.env.EXPO_PUBLIC_DISTRIBUTION === 'test'
@@ -105,7 +123,6 @@ export const STATS_PERIOD_ALL = 'all'
 export const STATS_PERIOD_RECENT = '12m'
 export const STATS_GROUP_ALL = 'all'
 export const HOME_LATEST_SESSIONS_LIMIT = 10
-export const NZB_ORIGIN = 'https://www.nzbridge.co.nz'
 export const PLAYER_SEARCH_MIN_CHARS = 2
 export const PLAYER_SEARCH_MAX_RESULTS = 20
 export const MY_PLAYERS_FILENAME = 'rs7_bt_my_players.json'
@@ -132,3 +149,21 @@ export const ANDROID_APK_URL =
   'https://github.com/richardstuart007/rs7-bridge-tracker-native/releases/latest/download/rs7BridgeTracker.apk'
 export const GITHUB_LATEST_RELEASE_URL =
   'https://api.github.com/repos/richardstuart007/rs7-bridge-tracker-native/releases/latest'
+
+export const TABLET_MIN_SHORT_SIDE = 720
+export const LAYOUT_FILENAME = 'rs7_bt_layout.json'
+export const LAYOUT_AUTO = 'Auto'
+export const LAYOUT_TABLET = 'Tablet'
+export const LAYOUT_PHONE = 'Phone'
+export const LAYOUT_SETTINGS = [LAYOUT_AUTO, LAYOUT_TABLET, LAYOUT_PHONE] as const
+export const TABLE_PAGE_SIZE = 10
+export const TABLE_ROWS_OPTIONS = [10, 20, 50, 100]
+export const CONSISTENCY_LEVELS = [
+  { max: 0.25, text: 'Consistent', color: '#16a34a' },
+  { max: 0.5, text: 'Wobbly', color: '#ca8a04' },
+  { max: 0.75, text: 'Volatile', color: '#f97316' },
+  { max: Infinity, text: 'Wild', color: '#dc2626' }
+] as const
+export const CONSISTENCY_MIN_SESSIONS = 10
+export const CHART_HEIGHT_TABLET = 576
+export const CHART_HEIGHT_PHONE = 260

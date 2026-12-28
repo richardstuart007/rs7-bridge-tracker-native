@@ -9,6 +9,8 @@
 //      choices  — the values with their text, in the order shown
 //      selected — the chosen values; empty means no filter ("All")
 //      onChange — called with the new set after each tap
+//      compact  — optional; true hides the label before the button (a tablet table's filter
+//                 row, where the column heading names it); the list's heading still uses it
 //
 //  2) NOTES
 //    The web uses a multi-select dropdown; club has about 130 choices, too many for a phone
@@ -16,6 +18,7 @@
 //
 //  3) CHANGE HISTORY
 //    2026-12-26 — new (PLAN_web-parity)
+//    2026-12-29 — compact (PLAN_performance-graphs step 7b)
 //==============================================================================================
 
 import { useState } from 'react'
@@ -31,10 +34,11 @@ type Props = {
   choices: Choice<string>[]
   selected: Set<string>
   onChange: (selected: Set<string>) => void
+  compact?: boolean
 }
 
 export default function MultiPicker(props: Props) {
-  const { label, choices, selected, onChange } = props
+  const { label, choices, selected, onChange, compact = false } = props
 
   const [isOpen, setIsOpen] = useState(false)
   const [searchText, setSearchText] = useState('')
@@ -49,12 +53,15 @@ export default function MultiPicker(props: Props) {
       return row
     })
   const heading = `${label}: ${buttonText}`
+  const showLabel = !compact
+  const buttonStyle = compact ? [styles.button, styles.compactButton] : styles.button
+  const buttonTextStyle = compact ? [styles.buttonText, styles.compactText] : styles.buttonText
 
   return (
     <View style={styles.row}>
-      <Text style={styles.label}>{label}</Text>
-      <Pressable onPress={() => setIsOpen(true)} accessibilityRole='button' style={styles.button}>
-        <Text style={styles.buttonText}>{buttonText}</Text>
+      {showLabel && <Text style={styles.label}>{label}</Text>}
+      <Pressable onPress={() => setIsOpen(true)} accessibilityRole='button' style={buttonStyle}>
+        <Text style={buttonTextStyle}>{buttonText}</Text>
       </Pressable>
       <Modal visible={isOpen} animationType='slide' onRequestClose={() => setIsOpen(false)}>
         <View style={styles.sheet}>
@@ -105,6 +112,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10
   },
   buttonText: { fontFamily: APP_FONTS.regular, fontSize: 15, color: '#000000' },
+  compactButton: { paddingVertical: 3, paddingHorizontal: 6, borderRadius: 4, borderColor: '#d1d5db' },
+  compactText: { fontSize: 12 },
   sheet: { flex: 1, backgroundColor: APP_PALE_COLOR, padding: 16, paddingTop: 40, gap: 10 },
   heading: { fontFamily: APP_FONTS.bold, fontSize: 18, color: BOX_TITLE_COLOR },
   search: {

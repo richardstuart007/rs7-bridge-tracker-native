@@ -4,6 +4,10 @@
 //    average per scoring type, the two players (each tappable to their own screen), then a
 //    History / Stats switch. History lists the pair's sessions with filters and place (tap:
 //    the session, the pair highlighted); Stats lists the pair's ta2 rows.
+//    Tablet: as the web's partnership view — the tablet header, "Player with Partner" (each
+//    name opens that player), sessions together and the average per scoring type, then the
+//    Data / Graph switch over the History table (no Partner column). No Players box and no
+//    Stats tab (agreed 2026-12-29).
 //
 //    Parameters (route):
 //      pl_plid1 — the player it was opened from (their pair is highlighted on a session)
@@ -17,21 +21,29 @@
 //    2026-12-24 — new
 //    2026-12-26 — heading: sessions together and average per scoring type; History filters
 //                 and place through HistoryList (PLAN_web-parity)
+//    2026-12-29 — tablet layout as the web's partnership view (PLAN_performance-graphs 7d)
 //==============================================================================================
 
 import { useState } from 'react'
+import { StyleSheet, Text, View } from 'react-native'
 import { router, useLocalSearchParams } from 'expo-router'
 
 import HistoryList from '@/components/HistoryList'
+import HistoryWithGraph from '@/components/HistoryWithGraph'
 import InfoBox from '@/components/InfoBox'
+import LinkText from '@/components/LinkText'
 import ListBox from '@/components/ListBox'
 import ListRow from '@/components/ListRow'
+import Panel from '@/components/Panel'
 import ScreenScroll from '@/components/ScreenScroll'
 import SectionTabs from '@/components/SectionTabs'
 import StatsList, { type StatsLine } from '@/components/StatsList'
-import { STATS_GROUP_ALL, STATS_PERIOD_ALL } from '@/constants'
+import TabletHeader from '@/components/TabletHeader'
+import { APP_FONTS, STATS_GROUP_ALL, STATS_PERIOD_ALL } from '@/constants'
 import { formatScoreValue, formatStatsDetail, formatStatsTitle } from '@/format'
+import { useLayout } from '@/layoutContext'
 import { useSnapshot } from '@/snapshotContext'
+import { TABLET_COLORS, TABLET_TEXT } from '@/tabletStyle'
 import { findPaid, pairStats, playerHistory, type SnapshotIndex } from '@/snapshotQueries'
 
 const SECTION_HISTORY = 'History'
@@ -43,6 +55,7 @@ export default function PartnershipScreen() {
 
   const params = useLocalSearchParams<{ pl_plid1: string; pl_plid2: string }>()
   const { snapshot } = useSnapshot()
+  const { isTablet } = useLayout()
 
   const pl_plid1 = Number(params.pl_plid1)
   const pl_plid2 = Number(params.pl_plid2)
@@ -60,10 +73,33 @@ export default function PartnershipScreen() {
   const title = `${player1.pl_name} & ${player2.pl_name}`
   const showHistory = section === SECTION_HISTORY
   const showStats = section === SECTION_STATS
-  const historyRows = showHistory ? playerHistory(snapshot, pl_plid1, pl_plid2) : []
+  const pairHistory = playerHistory(snapshot, pl_plid1, pl_plid2)
+  const historyRows = showHistory ? pairHistory : []
   const statsLines = showStats ? pairStatsLines(snapshot, pa_paid) : []
   const players = [player1, player2]
-  const headingLines = pairHeadingLines(snapshot, pa_paid, playerHistory(snapshot, pl_plid1, pl_plid2).length)
+  const headingLines = pairHeadingLines(snapshot, pa_paid, pairHistory.length)
+  const headingTexts = headingLines.map(line => (
+    <Text key={line} style={styles.line}>
+      {line}
+    </Text>
+  ))
+
+  if (isTablet) {
+    return (
+      <ScreenScroll gap={12}>
+        <TabletHeader snapshot={snapshot} />
+        <Panel>
+          <View style={styles.names}>
+            <LinkText label={player1.pl_name} bold onPress={() => openPlayer(player1.pl_plid)} />
+            <Text style={styles.with}>with</Text>
+            <LinkText label={player2.pl_name} bold onPress={() => openPlayer(player2.pl_plid)} />
+          </View>
+          {headingTexts}
+        </Panel>
+        <HistoryWithGraph rows={pairHistory} pl_plid={pl_plid1} showPartner={false} />
+      </ScreenScroll>
+    )
+  }
 
   return (
     <ScreenScroll gap={12}>
@@ -125,3 +161,9 @@ function pairStatsLines(snapshot: SnapshotIndex, pa_paid: number): StatsLine[] {
 function openPlayer(pl_plid: number): void {
   router.push({ pathname: '/player/[pl_plid]', params: { pl_plid: String(pl_plid) } })
 }
+
+const styles = StyleSheet.create({
+  names: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6, marginBottom: 4 },
+  with: { fontFamily: APP_FONTS.regular, fontSize: TABLET_TEXT.heading, color: TABLET_COLORS.muted },
+  line: { fontFamily: APP_FONTS.regular, fontSize: TABLET_TEXT.body, color: TABLET_COLORS.body }
+})

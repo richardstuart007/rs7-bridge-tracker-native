@@ -9,6 +9,8 @@
 //      value        — what is typed ('' when empty)
 //      onChangeText — called with the new text
 //      placeholder  — optional grey hint shown while empty
+//      compact      — optional; true hides the label and uses a small box (a tablet table's
+//                     filter row, where the column heading names it)
 //
 //  2) NOTES
 //    A number box keeps its text; the query turns it into a number (an empty or unreadable box
@@ -16,6 +18,7 @@
 //
 //  3) CHANGE HISTORY
 //    2026-12-26 — new (PLAN_web-parity)
+//    2026-12-29 — compact (PLAN_performance-graphs step 7b)
 //==============================================================================================
 
 import { StyleSheet, Text, TextInput, View } from 'react-native'
@@ -27,16 +30,20 @@ type Props = {
   value: string
   onChangeText: (text: string) => void
   placeholder?: string
+  compact?: boolean
 }
 
 export function TextFilterInput(props: Props) {
-  const { label, value, onChangeText, placeholder } = props
+  const { label, value, onChangeText, placeholder, compact = false } = props
+
+  const showLabel = !compact
+  const inputStyle = compact ? [styles.input, styles.compact] : styles.input
 
   return (
     <View style={styles.row}>
-      <Text style={styles.label}>{label}</Text>
+      {showLabel && <Text style={styles.label}>{label}</Text>}
       <TextInput
-        style={styles.input}
+        style={inputStyle}
         value={value}
         onChangeText={onChangeText}
         placeholder={placeholder}
@@ -52,13 +59,16 @@ export function TextFilterInput(props: Props) {
 //  Params:  as TextFilterInput
 //----------------------------------------------------------------------------------------------
 export function NumberInput(props: Props) {
-  const { label, value, onChangeText, placeholder } = props
+  const { label, value, onChangeText, placeholder, compact = false } = props
+
+  const showLabel = !compact
+  const inputStyle = compact ? [styles.input, styles.compact] : [styles.input, styles.number]
 
   return (
     <View style={styles.row}>
-      <Text style={styles.label}>{label}</Text>
+      {showLabel && <Text style={styles.label}>{label}</Text>}
       <TextInput
-        style={[styles.input, styles.number]}
+        style={inputStyle}
         value={value}
         onChangeText={onChangeText}
         placeholder={placeholder}
@@ -82,5 +92,6 @@ const styles = StyleSheet.create({
     fontFamily: APP_FONTS.regular,
     fontSize: 15
   },
-  number: { flex: 0, width: 100 }
+  number: { flex: 0, width: 100 },
+  compact: { paddingVertical: 3, paddingHorizontal: 6, borderRadius: 4, borderColor: '#d1d5db', fontSize: 12 }
 })

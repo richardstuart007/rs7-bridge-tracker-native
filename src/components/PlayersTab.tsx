@@ -1,9 +1,11 @@
 //==============================================================================================
 //  1) DESCRIPTION
-//    PlayersTab — Home's Players tab: every player, A–Z, with the web Players tab's filters
-//    in a FilterPanel above. One ListRow per player: name (★ when in My players); rank, grade
-//    and club; NZ number, rating and A points; all-time MP average and sessions. Tap: the
-//    player's screen. Shows HISTORY_PAGE_SIZE rows at first; Show more adds as many again.
+//    PlayersTab — Home's Players tab: every player, A–Z, with the web Players tab's filters.
+//    Phone: the filters in a FilterPanel above, one two-line ListRow per player (name ★ when in
+//    My players · MP average · sessions; grade · club); HISTORY_PAGE_SIZE rows at first, Show
+//    more adds as many again. Tablet: the web's table — Name, NZ#, Rank, Grade, Club, Rating,
+//    A Pts, Avg %, Sessions, Mine (star) — with a filter under each heading and pages of
+//    TABLE_PAGE_SIZE. Tap a player: their screen.
 //
 //    Parameters:
 //      snapshot — the held snapshot
@@ -11,24 +13,34 @@
 //  2) NOTES
 //    The web's Players tab (/api/admin/players): "Members only" (NZ number above 0) starts on
 //    (PLAYERS_MEMBERS_ONLY_DEFAULT); average % is the MP average and sessions the total, both
-//    over all groups and all time.
+//    over all groups and all time. The minimum rating, A points and sessions filters are
+//    tablet only (agreed 2026-12-29).
 //
 //  3) CHANGE HISTORY
 //    2026-12-26 — new (PLAN_web-parity)
+//    2026-12-29 — tablet table with paging; phone rows two lines, minimum filters tablet only
+//                 (PLAN_performance-graphs steps 7d, 7e)
 //==============================================================================================
 
 import { useEffect, useMemo, useState } from 'react'
+import { StyleSheet, View } from 'react-native'
 import { router } from 'expo-router'
 
 import ActionButton from '@/components/ActionButton'
 import ChoiceChips, { type Choice } from '@/components/ChoiceChips'
+import DataTable, { type TableColumn, type TableRow } from '@/components/DataTable'
 import { NumberInput, TextFilterInput } from '@/components/FilterInputs'
 import FilterPanel from '@/components/FilterPanel'
+import LinkText from '@/components/LinkText'
 import ListBox from '@/components/ListBox'
 import ListRow from '@/components/ListRow'
 import MultiPicker from '@/components/MultiPicker'
+import Panel from '@/components/Panel'
+import StarButton from '@/components/StarButton'
+import TablePager, { usePager } from '@/components/TablePager'
 import { HISTORY_PAGE_SIZE, PLAYERS_MEMBERS_ONLY_DEFAULT } from '@/constants'
 import { formatScoreValue } from '@/format'
+import { useLayout } from '@/layoutContext'
 import { clubChoices, gradeChoices, rankChoices } from '@/lookupChoices'
 import { useMyPlayers } from '@/myPlayersContext'
 import { listPlayers, type PlayerListRow, type SnapshotIndex } from '@/snapshotQueries'
@@ -57,9 +69,11 @@ export default function PlayersTab(props: Props) {
   const [filter_members_only, setFilter_members_only] = useState(PLAYERS_MEMBERS_ONLY_DEFAULT)
 
   const { myPlids } = useMyPlayers()
+  const { isTablet } = useLayout()
 
   useEffect(() => {
     setShownCount(HISTORY_PAGE_SIZE)
+    pager.setPage(1)
   }, [filter_pl_name, filter_pl_player_nzb, filter_pl_rank, filter_pl_grade, filter_pl_club_nzb, filter_pl_rating_min,
     filter_pl_a_points_min, filter_a1_sessions_min, filter_members_only])
 
@@ -82,6 +96,7 @@ export default function PlayersTab(props: Props) {
     [snapshot, filter_pl_name, filter_pl_player_nzb, filter_pl_rank, filter_pl_grade, filter_pl_club_nzb,
       filter_pl_rating_min, filter_pl_a_points_min, filter_a1_sessions_min, filter_members_only]
   )
+  const pager = usePager(players)
 
   //
   //  "Members only" counts as a filter only when turned off, as it starts on
@@ -102,7 +117,73 @@ export default function PlayersTab(props: Props) {
   const isEmpty = players.length === 0
   const showMore = players.length > shownCount
   const myPlidSet = new Set(myPlids)
-  const shownRows = players.slice(0, shownCount).map(row => playerListRow(row, myPlidSet))
+  const shownRows = isTablet ? [] : players.slice(0, shownCount).map(row => playerListRow(row, myPlidSet))
+  const showClear = activeCount > 0
+  const foundText = `${players.length} found`
+  const clearLink = showClear ? <LinkText label='Clear filters' small onPress={clearFilters} /> : null
+  const tableColumns: TableColumn[] = [
+    {
+      key: 'pl_name',
+      heading: 'Name',
+      width: 180,
+      grow: true,
+      filter: <TextFilterInput label='Name' compact value={filter_pl_name} onChangeText={setFilter_pl_name} placeholder='Name' />
+    },
+    {
+      key: 'pl_player_nzb',
+      heading: 'NZ#',
+      width: 120,
+      muted: true,
+      filter: (
+        <View style={styles.nzbFilter}>
+          <NumberInput label='NZ number' compact value={filter_pl_player_nzb} onChangeText={setFilter_pl_player_nzb} />
+          <ActionButton label='Members only' small selected={filter_members_only} onPress={() => setFilter_members_only(!filter_members_only)} />
+        </View>
+      )
+    },
+    { key: 'pl_rank', heading: 'Rank', width: 110, filter: <MultiPicker label='Rank' compact choices={ranks} selected={filter_pl_rank} onChange={setFilter_pl_rank} /> },
+    { key: 'pl_grade', heading: 'Grade', width: 100, filter: <MultiPicker label='Grade' compact choices={grades} selected={filter_pl_grade} onChange={setFilter_pl_grade} /> },
+    {
+      key: 'cl_club',
+      heading: 'Club',
+      width: 150,
+      muted: true,
+      filter: <MultiPicker label='Club' compact choices={clubs} selected={filter_pl_club_nzb} onChange={setFilter_pl_club_nzb} />
+    },
+    {
+      key: 'pl_rating',
+      heading: 'Rating',
+      width: 90,
+      align: 'right',
+      filter: <NumberInput label='Min rating' compact value={filter_pl_rating_min} onChangeText={setFilter_pl_rating_min} placeholder='Min' />
+    },
+    {
+      key: 'pl_a_points',
+      heading: 'A Pts',
+      width: 90,
+      align: 'right',
+      filter: <NumberInput label='Min A points' compact value={filter_pl_a_points_min} onChangeText={setFilter_pl_a_points_min} placeholder='Min' />
+    },
+    { key: 'a1_avg_pct', heading: 'Avg %', width: 90, align: 'right', bold: true },
+    {
+      key: 'a1_sessions',
+      heading: 'Sessions',
+      width: 90,
+      align: 'right',
+      filter: <NumberInput label='Min sessions' compact value={filter_a1_sessions_min} onChangeText={setFilter_a1_sessions_min} placeholder='Min' />
+    },
+    { key: 'mine', heading: 'Mine', width: 60, align: 'center' }
+  ]
+  const tableRows = isTablet ? pager.pageRows.map(playerTableRow) : []
+
+  if (isTablet) {
+    return (
+      <Panel heading='Players' note={foundText} right={clearLink}>
+        <DataTable columns={tableColumns} rows={tableRows} emptyMessage='No player matches the filters.' />
+        <TablePager pager={pager} />
+      </Panel>
+    )
+  }
 
   return (
     <ListBox heading={heading}>
@@ -113,9 +194,6 @@ export default function PlayersTab(props: Props) {
         <MultiPicker label='Rank' choices={ranks} selected={filter_pl_rank} onChange={setFilter_pl_rank} />
         <MultiPicker label='Grade' choices={grades} selected={filter_pl_grade} onChange={setFilter_pl_grade} />
         <MultiPicker label='Club' choices={clubs} selected={filter_pl_club_nzb} onChange={setFilter_pl_club_nzb} />
-        <NumberInput label='Min rating' value={filter_pl_rating_min} onChangeText={setFilter_pl_rating_min} />
-        <NumberInput label='Min A points' value={filter_pl_a_points_min} onChangeText={setFilter_pl_a_points_min} />
-        <NumberInput label='Min sessions' value={filter_a1_sessions_min} onChangeText={setFilter_a1_sessions_min} />
       </FilterPanel>
       {isEmpty && <ListRow title='No players' detail='No player matches the filters.' />}
       {shownRows.map(row => (
@@ -142,22 +220,46 @@ export default function PlayersTab(props: Props) {
 }
 
 //----------------------------------------------------------------------------------------------
-//  playerListRow — one Players row as ListRow text
+//  playerListRow — one Players row as two-line ListRow text (phone)
 //  Params:  row       — the Players row
 //           myPlidSet — the starred pl_plids
-//  Returns: pl_plid, title (★ when starred) and the three detail lines
+//  Returns: pl_plid, title (★ when starred, name, MP average, sessions) and detail (grade ·
+//           club)
 //----------------------------------------------------------------------------------------------
 function playerListRow(row: PlayerListRow, myPlidSet: Set<number>): { pl_plid: number; title: string; detail: string } {
   const player = row.player
   const star = myPlidSet.has(player.pl_plid) ? '★ ' : ''
-  const nzbText = player.pl_player_nzb > 0 ? `NZ ${player.pl_player_nzb}` : 'No NZ number'
-  const lines = [
-    [player.pl_rank, player.pl_grade, row.cl_club].filter(Boolean).join(' · '),
-    `${nzbText} · rating ${Number(player.pl_rating).toFixed(2)} · A pts ${Number(player.pl_a_points).toFixed(2)}`,
-    `${formatScoreValue('MP', row.a1_avg_pct)} · ${row.a1_sessions} sessions`
-  ].filter(Boolean)
-  const listRow = { pl_plid: player.pl_plid, title: `${star}${player.pl_name}`, detail: lines.join('\n') }
+  const title = `${star}${player.pl_name} · ${formatScoreValue('MP', row.a1_avg_pct)} · ${row.a1_sessions} sessions`
+  const detail = [player.pl_grade, row.cl_club].filter(Boolean).join(' · ')
+  const listRow = { pl_plid: player.pl_plid, title, detail }
   return listRow
+}
+
+//----------------------------------------------------------------------------------------------
+//  playerTableRow — one Players row as table cells (tablet)
+//  Params:  row — the Players row
+//  Returns: the TableRow; tapping it opens the player
+//----------------------------------------------------------------------------------------------
+function playerTableRow(row: PlayerListRow): TableRow {
+  const player = row.player
+  const nameCell = <LinkText label={player.pl_name} bold onPress={() => openPlayer(player.pl_plid)} />
+  const tableRow: TableRow = {
+    key: String(player.pl_plid),
+    cells: {
+      pl_name: nameCell,
+      pl_player_nzb: player.pl_player_nzb > 0 ? String(player.pl_player_nzb) : '—',
+      pl_rank: player.pl_rank || '—',
+      pl_grade: player.pl_grade || '—',
+      cl_club: row.cl_club || '—',
+      pl_rating: Number(player.pl_rating).toFixed(2),
+      pl_a_points: Number(player.pl_a_points).toFixed(2),
+      a1_avg_pct: formatScoreValue('MP', row.a1_avg_pct),
+      a1_sessions: String(row.a1_sessions),
+      mine: <StarButton pl_plid={player.pl_plid} small />
+    },
+    onPress: () => openPlayer(player.pl_plid)
+  }
+  return tableRow
 }
 
 //----------------------------------------------------------------------------------------------
@@ -167,3 +269,7 @@ function playerListRow(row: PlayerListRow, myPlidSet: Set<number>): { pl_plid: n
 function openPlayer(pl_plid: number): void {
   router.push({ pathname: '/player/[pl_plid]', params: { pl_plid: String(pl_plid) } })
 }
+
+const styles = StyleSheet.create({
+  nzbFilter: { gap: 4 }
+})

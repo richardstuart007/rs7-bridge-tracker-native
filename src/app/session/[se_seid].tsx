@@ -1,39 +1,53 @@
 //==============================================================================================
 //  1) DESCRIPTION
 //    SessionScreen — one session: a box with the event name, date, club, tournament and
-//    scoring, a "View on nzbridge" button, the event's rounds (tap one to switch to it), then
+//    scoring, the event's rounds (tap one to switch to it), then
 //    the pairs' results with their place. A pair row opens the partnership; the pair holding
 //    pl_plid (when given) is highlighted.
+//    Tablet: as the web's session page — the tablet header, a box with the event name, date,
+//    club, "Tournament type: X" and scoring, "Rounds in this event: 1 · 2 · Summary" (the
+//    current one bold), then the results table (SessionResultsTable) in pages.
 //
 //    Parameters (route):
 //      se_seid — the session
 //      pl_plid — optional: the player whose pair is highlighted (from a History row)
 //
 //  2) NOTES
-//    The web app's /session/[id] (SessionPageClient), without paging: every pair is listed.
+//    The web app's /session/[id] (SessionPageClient). Phone: without paging, every pair is
+//    listed.
 //    Switching rounds replaces this screen rather than stacking a new one, so Back returns to
 //    where the session was opened from; pl_plid is kept.
 //
 //  3) CHANGE HISTORY
 //    2026-12-24 — new
+//    2026-12-28 — "View on nzbridge" button removed
+//    2026-12-29 — tablet layout as the web's session page (PLAN_performance-graphs step 7d)
 //==============================================================================================
 
-import { Linking, StyleSheet, View } from 'react-native'
+import { Fragment } from 'react'
+import { StyleSheet, Text, View } from 'react-native'
 import { router, useLocalSearchParams } from 'expo-router'
 
 import ActionButton from '@/components/ActionButton'
 import InfoBox from '@/components/InfoBox'
+import LinkText from '@/components/LinkText'
 import ListBox from '@/components/ListBox'
 import ListRow from '@/components/ListRow'
+import Panel from '@/components/Panel'
 import ScreenScroll from '@/components/ScreenScroll'
-import { NZB_ORIGIN } from '@/constants'
+import SessionResultsTable from '@/components/SessionResultsTable'
+import TabletHeader from '@/components/TabletHeader'
+import { APP_FONTS } from '@/constants'
 import { formatScoreValue, formatSessionDate } from '@/format'
+import { useLayout } from '@/layoutContext'
 import { useSnapshot } from '@/snapshotContext'
+import { TABLET_COLORS, TABLET_TEXT } from '@/tabletStyle'
 import { eventRounds, sessionResults } from '@/snapshotQueries'
 
 export default function SessionScreen() {
   const params = useLocalSearchParams<{ se_seid: string; pl_plid?: string }>()
   const { snapshot } = useSnapshot()
+  const { isTablet } = useLayout()
 
   const se_seid = Number(params.se_seid)
   const pl_plid = params.pl_plid === undefined ? null : Number(params.pl_plid)
@@ -52,7 +66,6 @@ export default function SessionScreen() {
     formatSessionDate(session.se_date),
     [club, session.se_tournament, session.se_score_type, summaryText].filter(Boolean).join(' · ')
   ]
-  const nzbridgeUrl = `${NZB_ORIGIN}/results.html?run_id=${session.se_run_id}`
   const rounds = eventRounds(snapshot, se_seid)
   const showRounds = rounds.length > 1
   let roundNumber = 0
@@ -62,11 +75,13 @@ export default function SessionScreen() {
     const button = {
       se_seid: round.se_seid,
       label: isSummary ? 'Summary' : `Round ${roundNumber}`,
+      shortLabel: isSummary ? 'Summary' : String(roundNumber),
       isSelected: round.se_seid === se_seid
     }
     return button
   })
-  const resultRows = sessionResults(snapshot, se_seid).map(row => {
+  const results = sessionResults(snapshot, se_seid)
+  const resultRows = results.map(row => {
     const resultRow = {
       re_paid: row.re_paid,
       pl_plid1: row.pl_plid1,
@@ -79,11 +94,54 @@ export default function SessionScreen() {
   })
   const resultsHeading = `Results · ${resultRows.length} pairs`
 
+  //
+  //  Tablet: the web's session page; each round a link, the current one bold
+  //
+  const tournamentText = session.se_tournament ? `Tournament type: ${session.se_tournament}` : ''
+  const detailTexts = [formatSessionDate(session.se_date), club, tournamentText, session.se_score_type, summaryText]
+    .filter(Boolean)
+    .map(line => (
+      <Text key={line} style={styles.line}>
+        {line}
+      </Text>
+    ))
+  const roundLinks = roundButtons.map((button, index) => {
+    const separator = index > 0 ? <Text style={styles.line}> · </Text> : null
+    const link = button.isSelected ? (
+      <Text style={styles.currentRound}>{button.shortLabel}</Text>
+    ) : (
+      <LinkText label={button.shortLabel} onPress={() => openRound(button.se_seid, pl_plid)} />
+    )
+    const entry = (
+      <Fragment key={button.se_seid}>
+        {separator}
+        {link}
+      </Fragment>
+    )
+    return entry
+  })
+
+  if (isTablet) {
+    return (
+      <ScreenScroll gap={12}>
+        <TabletHeader snapshot={snapshot} />
+        <Panel heading={session.se_event_name}>
+          {detailTexts}
+          {showRounds && (
+            <View style={styles.roundLinks}>
+              <Text style={styles.line}>Rounds in this event: </Text>
+              {roundLinks}
+            </View>
+          )}
+        </Panel>
+        <SessionResultsTable rows={results} se_score_type={session.se_score_type} pl_plid={pl_plid} />
+      </ScreenScroll>
+    )
+  }
+
   return (
     <ScreenScroll gap={12}>
-      <InfoBox title={session.se_event_name} lines={infoLines}>
-        <ActionButton label='View on nzbridge' small onPress={() => openUrl(nzbridgeUrl)} />
-      </InfoBox>
+      <InfoBox title={session.se_event_name} lines={infoLines} />
       {showRounds && (
         <View style={styles.rounds}>
           {roundButtons.map(button => (
@@ -133,18 +191,9 @@ function openPartnership(pl_plid1: number, pl_plid2: number): void {
   })
 }
 
-//----------------------------------------------------------------------------------------------
-//  openUrl — opens a web page in the phone's browser
-//  Params:  url — the address
-//----------------------------------------------------------------------------------------------
-async function openUrl(url: string): Promise<void> {
-  try {
-    await Linking.openURL(url)
-  } catch (error) {
-    console.error('Web page could not be opened: ' + (error as Error).message)
-  }
-}
-
 const styles = StyleSheet.create({
-  rounds: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 }
+  rounds: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  roundLinks: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', marginTop: 6 },
+  line: { fontFamily: APP_FONTS.regular, fontSize: TABLET_TEXT.body, color: TABLET_COLORS.body },
+  currentRound: { fontFamily: APP_FONTS.bold, fontSize: TABLET_TEXT.body, color: TABLET_COLORS.text }
 })

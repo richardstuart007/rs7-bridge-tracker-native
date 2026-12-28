@@ -8,6 +8,8 @@
 //      PeriodChips      — All time / Last 12 months (STATS_PERIOD_ALL / _RECENT)
 //      SessionsMinChips — minimum sessions, from the options given
 //      SortChips        — sort columns; the chosen one shows ▼ (highest first) or ▲
+//    Also exported for the tablet's single-choice pickers: SCORE_TYPE_CHOICES,
+//    SCORE_TYPE_CHOICES_WITH_ALL and sessionsMinChoices.
 //
 //    Parameters (ChoiceChips):
 //      label    — optional text before the buttons, e.g. 'Score'
@@ -17,6 +19,8 @@
 //
 //  3) CHANGE HISTORY
 //    2026-12-26 — new (PLAN_web-parity)
+//    2026-12-29 — GroupChips takes an optional label; SCORE_TYPE_CHOICES(_WITH_ALL) and
+//                 sessionsMinChoices exported (PLAN_performance-graphs step 7d)
 //==============================================================================================
 
 import { StyleSheet, Text, View } from 'react-native'
@@ -45,8 +49,8 @@ type Props<T extends string | number> = {
   onSelect: (value: T) => void
 }
 
-const SCORE_TYPE_CHOICES: Choice<string>[] = SCORING_TYPES.map(value => ({ value, label: value }))
-const SCORE_TYPE_CHOICES_WITH_ALL: Choice<string>[] = [{ value: FILTER_ALL, label: 'All' }, ...SCORE_TYPE_CHOICES]
+export const SCORE_TYPE_CHOICES: Choice<string>[] = SCORING_TYPES.map(value => ({ value, label: value }))
+export const SCORE_TYPE_CHOICES_WITH_ALL: Choice<string>[] = [{ value: FILTER_ALL, label: 'All' }, ...SCORE_TYPE_CHOICES]
 const GROUP_CHOICES: Choice<string>[] = [
   { value: STATS_GROUP_ALL, label: 'All' },
   ...TOURNAMENT_GROUPS.map(value => ({ value, label: value }))
@@ -86,11 +90,12 @@ export function ScoreTypeChips(props: { selected: string; onSelect: (value: stri
 
 //----------------------------------------------------------------------------------------------
 //  GroupChips — the tournament group choice (a1_group / a2_group)
-//  Params:  selected — the chosen group; onSelect — called with the value tapped
+//  Params:  selected — the chosen group; onSelect — called with the value tapped;
+//           label — optional, default 'Group' (the tablet says 'Tournament Type', as the web)
 //----------------------------------------------------------------------------------------------
-export function GroupChips(props: { selected: string; onSelect: (value: string) => void }) {
-  const { selected, onSelect } = props
-  return <ChoiceChips label='Group' choices={GROUP_CHOICES} selected={selected} onSelect={onSelect} />
+export function GroupChips(props: { selected: string; onSelect: (value: string) => void; label?: string }) {
+  const { selected, onSelect, label = 'Group' } = props
+  return <ChoiceChips label={label} choices={GROUP_CHOICES} selected={selected} onSelect={onSelect} />
 }
 
 //----------------------------------------------------------------------------------------------
@@ -109,8 +114,18 @@ export function PeriodChips(props: { selected: string; onSelect: (value: string)
 //----------------------------------------------------------------------------------------------
 export function SessionsMinChips(props: { options: number[]; selected: number; onSelect: (value: number) => void }) {
   const { options, selected, onSelect } = props
-  const choices = options.map(value => ({ value, label: `${value}+` }))
+  const choices = sessionsMinChoices(options)
   return <ChoiceChips label='Min sessions' choices={choices} selected={selected} onSelect={onSelect} />
+}
+
+//----------------------------------------------------------------------------------------------
+//  sessionsMinChoices — minimum-sessions options as choices ("10+")
+//  Params:  options — the minimums
+//  Returns: the choices
+//----------------------------------------------------------------------------------------------
+export function sessionsMinChoices(options: number[]): Choice<number>[] {
+  const choices = options.map(value => ({ value, label: `${value}+` }))
+  return choices
 }
 
 //----------------------------------------------------------------------------------------------

@@ -5,25 +5,32 @@
 //    search, My players (starred, with recent form) and the latest events; Players — every
 //    player with filters (PlayersTab); Rankings — players and partnerships (RankingsTab). With
 //    no snapshot held yet it shows only the box, saying to tap Download. Below, the installed
-//    app version; on Android, an update banner at the top when a newer release exists.
+//    app version and the Layout setting (Auto / Tablet / Phone); on Android, an update banner
+//    at the top when a newer release exists.
+//    In the tablet layout it is a replica of the web's home page: "Results up to", four tabs
+//    (Home / Players / Sessions / Rankings), and Home is HomePanels (Find a player, My players
+//    beside Latest sessions) with the snapshot box under them.
 //
 //  2) NOTES
 //    The newer-release check runs once when the screen first mounts (Android GitHub APK only,
 //    never in the test build); any failure simply means no banner. Copied from
 //    rs7-bridgequiz-native's home screen.
-//    The web app's equivalent is HomePageClient's Home / Players / Rankings tabs (its Sessions
-//    tab is out of scope).
+//    The web app's equivalent is HomePageClient. The Sessions tab is tablet only.
 //
 //  3) CHANGE HISTORY
 //    2026-12-24 — new
 //    2026-12-26 — Home / Players / Rankings tabs (PLAN_web-parity)
+//    2026-12-29 — tablet layout (web home page, Sessions tab) and the Layout setting in the
+//                 footer (PLAN_performance-graphs steps 7a, 7d)
 //==============================================================================================
 
 import { useEffect, useState } from 'react'
-import { Platform, StyleSheet, Text, TextInput } from 'react-native'
+import { Platform, StyleSheet, Text, TextInput, View } from 'react-native'
 import { router } from 'expo-router'
 
 import ActionButton from '@/components/ActionButton'
+import ChoiceChips from '@/components/ChoiceChips'
+import HomePanels from '@/components/HomePanels'
 import InfoBox from '@/components/InfoBox'
 import ListBox from '@/components/ListBox'
 import ListRow from '@/components/ListRow'
@@ -31,18 +38,24 @@ import PlayersTab from '@/components/PlayersTab'
 import RankingsTab from '@/components/RankingsTab'
 import ScreenScroll from '@/components/ScreenScroll'
 import SectionTabs from '@/components/SectionTabs'
+import SessionsTab from '@/components/SessionsTab'
+import { ResultsUpTo } from '@/components/TabletHeader'
 import UpdateBanner from '@/components/UpdateBanner'
 import { appVersion, isNewerVersion, latestReleaseVersion } from '@/appVersion'
-import { APP_BAR_COLOR, APP_FONTS, HOME_LATEST_SESSIONS_LIMIT, PLAYER_SEARCH_MIN_CHARS, TEST_BUILD } from '@/constants'
+import { APP_BAR_COLOR, APP_FONTS, HOME_LATEST_SESSIONS_LIMIT, LAYOUT_SETTINGS, PLAYER_SEARCH_MIN_CHARS, TEST_BUILD } from '@/constants'
 import { formatRecentForm, formatSessionDate } from '@/format'
+import { useLayout } from '@/layoutContext'
 import { useMyPlayers } from '@/myPlayersContext'
 import { useSnapshot } from '@/snapshotContext'
 import { latestEvents, recentForm, searchPlayers, type SnapshotIndex } from '@/snapshotQueries'
 
 const TAB_HOME = 'Home'
 const TAB_PLAYERS = 'Players'
+const TAB_SESSIONS = 'Sessions'
 const TAB_RANKINGS = 'Rankings'
-const TABS = [TAB_HOME, TAB_PLAYERS, TAB_RANKINGS] as const
+const TABS_PHONE = [TAB_HOME, TAB_PLAYERS, TAB_RANKINGS] as const
+const TABS_TABLET = [TAB_HOME, TAB_PLAYERS, TAB_SESSIONS, TAB_RANKINGS] as const
+const LAYOUT_CHOICES = LAYOUT_SETTINGS.map(value => ({ value, label: value }))
 
 export default function HomeScreen() {
   const [latestVersion, setLatestVersion] = useState<string | null>(null)
@@ -51,6 +64,7 @@ export default function HomeScreen() {
 
   const { snapshot, status, downloadError, downloadSnapshot } = useSnapshot()
   const { myPlids } = useMyPlayers()
+  const { isTablet, layoutSetting, setLayoutSetting } = useLayout()
 
   useEffect(() => {
     async function checkForUpdate() {
@@ -74,33 +88,47 @@ export default function HomeScreen() {
   const downloadErrorText = downloadError ?? ''
 
   const hasSnapshot = snapshot !== null
+  const tabs = isTablet ? TABS_TABLET : TABS_PHONE
   //
-  //  Without a snapshot only the Home tab's box shows
+  //  Without a snapshot only the Home tab's box shows; the Sessions tab, left open when the
+  //  layout changes to phone, falls back to Home
   //
-  const isHome = !hasSnapshot || tab === TAB_HOME
-  const showHomeLists = hasSnapshot && isHome
-  const showPlayersTab = hasSnapshot && tab === TAB_PLAYERS
-  const showRankingsTab = hasSnapshot && tab === TAB_RANKINGS
-  const searchRows = snapshot === null || !isHome ? [] : searchPlayers(snapshot, searchText)
+  const shownTab = tabs.some(choice => choice === tab) ? tab : TAB_HOME
+  const isHome = !hasSnapshot || shownTab === TAB_HOME
+  const showPhoneHome = isHome && !isTablet
+  const showTabletHome = isHome && isTablet
+  const showHomeLists = hasSnapshot && showPhoneHome
+  const showPlayersTab = hasSnapshot && shownTab === TAB_PLAYERS
+  const showSessionsTab = hasSnapshot && shownTab === TAB_SESSIONS
+  const showRankingsTab = hasSnapshot && shownTab === TAB_RANKINGS
+  const searchRows = snapshot === null || !showPhoneHome ? [] : searchPlayers(snapshot, searchText)
   const showSearchRows = searchText.trim().length >= PLAYER_SEARCH_MIN_CHARS
   const showNoMatch = showSearchRows && searchRows.length === 0
-  const myPlayerRows = snapshot === null || !isHome ? [] : myPlayerLines(snapshot, myPlids)
-  const showMyPlayers = isHome && myPlayerRows.length > 0
-  const eventRows = snapshot === null || !isHome ? [] : eventLines(snapshot)
+  const myPlayerRows = snapshot === null || !showPhoneHome ? [] : myPlayerLines(snapshot, myPlids)
+  const showMyPlayers = showPhoneHome && myPlayerRows.length > 0
+  const eventRows = snapshot === null || !showPhoneHome ? [] : eventLines(snapshot)
+  const resultsUpTo = isTablet && snapshot !== null ? <ResultsUpTo snapshot={snapshot} /> : null
+  const homePanels = showTabletHome && snapshot !== null ? <HomePanels snapshot={snapshot} /> : null
   const playersTab = showPlayersTab && snapshot !== null ? <PlayersTab snapshot={snapshot} /> : null
+  const sessionsTab = showSessionsTab && snapshot !== null ? <SessionsTab snapshot={snapshot} /> : null
   const rankingsTab = showRankingsTab && snapshot !== null ? <RankingsTab snapshot={snapshot} /> : null
+  const snapshotBox = (
+    <InfoBox title={boxTitle} lines={boxLines}>
+      <ActionButton label={downloadLabel} onPress={downloadSnapshot} disabled={isBusy} />
+      {showDownloadError && <Text style={styles.error}>{downloadErrorText}</Text>}
+    </InfoBox>
+  )
 
   return (
     <ScreenScroll gap={12}>
       {showUpdateBanner && <UpdateBanner latestVersion={bannerVersion} onPress={openUpdate} />}
-      {hasSnapshot && <SectionTabs choices={TABS} selected={tab} onSelect={setTab} />}
-      {isHome && (
-        <InfoBox title={boxTitle} lines={boxLines}>
-          <ActionButton label={downloadLabel} onPress={downloadSnapshot} disabled={isBusy} />
-          {showDownloadError && <Text style={styles.error}>{downloadErrorText}</Text>}
-        </InfoBox>
-      )}
+      {resultsUpTo}
+      {hasSnapshot && <SectionTabs choices={tabs} selected={shownTab} onSelect={setTab} />}
+      {showPhoneHome && snapshotBox}
+      {homePanels}
+      {showTabletHome && snapshotBox}
       {playersTab}
+      {sessionsTab}
       {rankingsTab}
       {showHomeLists && (
         <ListBox heading='Find a player'>
@@ -133,6 +161,9 @@ export default function HomeScreen() {
         </ListBox>
       )}
       <Text style={styles.version}>{versionText}</Text>
+      <View style={styles.layoutSetting}>
+        <ChoiceChips label='Layout' choices={LAYOUT_CHOICES} selected={layoutSetting} onSelect={setLayoutSetting} />
+      </View>
     </ScreenScroll>
   )
 }
@@ -234,5 +265,6 @@ const styles = StyleSheet.create({
   },
   note: { fontFamily: APP_FONTS.regular, fontSize: 14, color: '#000000' },
   error: { fontFamily: APP_FONTS.bold, fontSize: 14, color: '#b91c1c' },
-  version: { color: '#9ca3af', fontFamily: APP_FONTS.regular, fontSize: 12, textAlign: 'center', marginTop: 12 }
+  version: { color: '#9ca3af', fontFamily: APP_FONTS.regular, fontSize: 12, textAlign: 'center', marginTop: 12 },
+  layoutSetting: { alignItems: 'center' }
 })

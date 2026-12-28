@@ -2,8 +2,8 @@
 //  1) DESCRIPTION
 //    RootLayout — the app's navigator: a stack of Home (index), Player, Partnership, Session
 //    and the Update help screen, inside SnapshotProvider (every screen shares the downloaded
-//    results) and MyPlayersProvider (every screen shares the starred players). Every screen has
-//    the same top bar:
+//    results), MyPlayersProvider (every screen shares the starred players) and LayoutProvider
+//    (every screen knows whether to use the tablet layout). Every screen has the same top bar:
 //    AppBar, the app name in white on dark emerald green; in the test build "(test)" follows
 //    the name and the bar is dark red.
 //
@@ -20,6 +20,7 @@
 //  3) CHANGE HISTORY
 //    2026-12-23 — new: copied from rs7-bridgequiz-native
 //    2026-12-24 — SnapshotProvider, MyPlayersProvider; Player, Partnership, Session, Update
+//    2026-12-29 — LayoutProvider (PLAN_performance-graphs step 7a)
 //==============================================================================================
 
 import { SourceSans3_400Regular } from '@expo-google-fonts/source-sans-3/400Regular'
@@ -31,6 +32,7 @@ import { StatusBar } from 'expo-status-bar'
 
 import AppBar from '@/components/AppBar'
 import { TEST_BUILD } from '@/constants'
+import { LayoutProvider } from '@/layoutContext'
 import { MyPlayersProvider } from '@/myPlayersContext'
 import { SnapshotProvider } from '@/snapshotContext'
 
@@ -51,14 +53,16 @@ export default function RootLayout() {
   return (
     <SnapshotProvider>
       <MyPlayersProvider>
-        <StatusBar style='light' />
-        <Stack screenOptions={SCREEN_OPTIONS}>
-          <Stack.Screen name='index' options={{ title: APP_NAME }} />
-          <Stack.Screen name='player/[pl_plid]' options={{ title: APP_NAME }} />
-          <Stack.Screen name='partnership/[pl_plid1]/[pl_plid2]' options={{ title: APP_NAME }} />
-          <Stack.Screen name='session/[se_seid]' options={{ title: APP_NAME }} />
-          <Stack.Screen name='update' options={{ title: 'Update rs7 Bridge Tracker' }} />
-        </Stack>
+        <LayoutProvider>
+          <StatusBar style='light' />
+          <Stack screenOptions={SCREEN_OPTIONS}>
+            <Stack.Screen name='index' options={{ title: APP_NAME }} />
+            <Stack.Screen name='player/[pl_plid]' options={{ title: APP_NAME }} />
+            <Stack.Screen name='partnership/[pl_plid1]/[pl_plid2]' options={{ title: APP_NAME }} />
+            <Stack.Screen name='session/[se_seid]' options={{ title: APP_NAME }} />
+            <Stack.Screen name='update' options={{ title: 'Update rs7 Bridge Tracker' }} />
+          </Stack>
+        </LayoutProvider>
       </MyPlayersProvider>
     </SnapshotProvider>
   )

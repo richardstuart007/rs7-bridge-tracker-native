@@ -6,6 +6,10 @@
 //    average, sessions, grade and club (tap: the player). A Partnerships row: stored rank and
 //    both names; average and sessions (tap: the partnership). Shows HISTORY_PAGE_SIZE rows
 //    at first; Show more adds as many again.
+//    Tablet: the web's Rankings — the switch, Tournament Type and Period choices, then a table
+//    with its filter row above the headings (scoring above Avg, minimum sessions above
+//    Sessions). Players: #, NZ#, Name, Avg, Sessions, Grade, Club. Partnerships: #, NZ#,
+//    Player 1, NZ#, Player 2, Avg, Sessions, Pair ›. Pages of TABLE_PAGE_SIZE.
 //
 //    Parameters:
 //      snapshot — the held snapshot
@@ -15,23 +19,39 @@
 //    time, scoring MP; changing the scoring type sets both minimums back to that type's first
 //    option (RANKING_*_SESSIONS_MIN_OPTIONS / _XIMP). "(N total)" is the stored group total.
 //    "My players only" stands in for the web's tracked-players filter: tracked is set on the
-//    phone (My players), never by the download.
+//    phone (My players), never by the download. It is phone only: the tablet leaves it out
+//    (agreed 2026-12-29).
 //
 //  3) CHANGE HISTORY
 //    2026-12-26 — new (PLAN_web-parity)
+//    2026-12-29 — tablet table with paging (PLAN_performance-graphs step 7d)
 //==============================================================================================
 
 import { useEffect, useMemo, useState } from 'react'
+import { StyleSheet, View } from 'react-native'
 import { router } from 'expo-router'
 
 import ActionButton from '@/components/ActionButton'
-import ChoiceChips, { GroupChips, PeriodChips, ScoreTypeChips, SessionsMinChips, type Choice } from '@/components/ChoiceChips'
+import ChoiceChips, {
+  GroupChips,
+  PeriodChips,
+  SCORE_TYPE_CHOICES,
+  ScoreTypeChips,
+  SessionsMinChips,
+  sessionsMinChoices,
+  type Choice
+} from '@/components/ChoiceChips'
+import ChoicePicker from '@/components/ChoicePicker'
+import DataTable, { type TableColumn, type TableRow } from '@/components/DataTable'
 import { NumberInput, TextFilterInput } from '@/components/FilterInputs'
 import FilterPanel from '@/components/FilterPanel'
+import LinkText from '@/components/LinkText'
 import ListBox from '@/components/ListBox'
 import ListRow from '@/components/ListRow'
 import MultiPicker from '@/components/MultiPicker'
+import Panel from '@/components/Panel'
 import SectionTabs from '@/components/SectionTabs'
+import TablePager, { usePager } from '@/components/TablePager'
 import {
   HISTORY_PAGE_SIZE,
   RANKING_PARTNER_SESSIONS_MIN_OPTIONS,
@@ -43,6 +63,7 @@ import {
   STATS_PERIOD_ALL
 } from '@/constants'
 import { formatScoreValue } from '@/format'
+import { useLayout } from '@/layoutContext'
 import { clubChoices, gradeChoices } from '@/lookupChoices'
 import { useMyPlayers } from '@/myPlayersContext'
 import { rankPartners, rankPlayers, type RankPartnerRow, type RankPlayerRow, type SnapshotIndex } from '@/snapshotQueries'
@@ -84,9 +105,12 @@ export default function RankingsTab(props: Props) {
   const [filter_my_players_pairs, setFilter_my_players_pairs] = useState(false)
 
   const { myPlids } = useMyPlayers()
+  const { isTablet } = useLayout()
 
   useEffect(() => {
     setShownCount(HISTORY_PAGE_SIZE)
+    playersPager.setPage(1)
+    partnersPager.setPage(1)
   }, [tab, score_type, group, period, playersMin, partnersMin, filter_pl_name, filter_pl_player_nzb, filter_pl_grade,
     filter_pl_club_nzb, filter_my_players, filter_pl_name1, filter_pl_player_nzb1, filter_pl_name2, filter_pl_player_nzb2,
     filter_my_players_pairs])
@@ -128,6 +152,8 @@ export default function RankingsTab(props: Props) {
     [snapshot, group, period, score_type, partnersMin, filter_pl_name1, filter_pl_player_nzb1, filter_pl_name2,
       filter_pl_player_nzb2, filter_my_players_pairs, myPlids]
   )
+  const playersPager = usePager(playersRanking.rows)
+  const partnersPager = usePager(partnersRanking.rows)
 
   const playersActiveCount = [
     filter_pl_name.trim() !== '',
@@ -155,6 +181,97 @@ export default function RankingsTab(props: Props) {
   const partnerRows = isPartnerships ? partnersRanking.rows.slice(0, shownCount).map(row => rankPartnerListRow(row, score_type)) : []
   const minOptions = isPlayers ? playersMinOptions(score_type) : partnersMinOptions(score_type)
   const minSelected = isPlayers ? playersMin : partnersMin
+
+  //
+  //  Tablet: one table per switch position, the filter row above the headings as on the web
+  //
+  const tabletNote = `${ranking.rows.length} shown${groupTotalText}`
+  const activeCount = isPlayers ? playersActiveCount : partnersActiveCount
+  const clearAction = isPlayers ? clearPlayersFilters : clearPartnersFilters
+  const clearLink = activeCount > 0 ? <LinkText label='Clear filters' small onPress={clearAction} /> : null
+  const minChoices = sessionsMinChoices(minOptions)
+  const scoringFilter = <ChoicePicker label='Scoring' choices={SCORE_TYPE_CHOICES} selected={score_type} onSelect={changeScoreType} />
+  const minFilter = <ChoicePicker label='Min sessions' choices={minChoices} selected={minSelected} onSelect={changeMin} />
+  const playersColumns: TableColumn[] = [
+    { key: 'rank', heading: '#', width: 50, muted: true },
+    {
+      key: 'pl_player_nzb',
+      heading: 'NZ#',
+      width: 90,
+      muted: true,
+      filter: <NumberInput label='NZ number' compact value={filter_pl_player_nzb} onChangeText={setFilter_pl_player_nzb} />
+    },
+    {
+      key: 'pl_name',
+      heading: 'Name',
+      width: 200,
+      grow: true,
+      filter: <TextFilterInput label='Name' compact value={filter_pl_name} onChangeText={setFilter_pl_name} placeholder='Name' />
+    },
+    { key: 'a1_score_avg', heading: 'Avg', width: 90, align: 'right', bold: true, filter: scoringFilter },
+    { key: 'a1_sessions', heading: 'Sessions', width: 100, align: 'right', filter: minFilter },
+    { key: 'pl_grade', heading: 'Grade', width: 100, filter: <MultiPicker label='Grade' compact choices={grades} selected={filter_pl_grade} onChange={setFilter_pl_grade} /> },
+    {
+      key: 'cl_club',
+      heading: 'Club',
+      width: 160,
+      muted: true,
+      filter: <MultiPicker label='Club' compact choices={clubs} selected={filter_pl_club_nzb} onChange={setFilter_pl_club_nzb} />
+    }
+  ]
+  const partnersColumns: TableColumn[] = [
+    { key: 'rank', heading: '#', width: 50, muted: true },
+    {
+      key: 'pl_player_nzb1',
+      heading: 'NZ#',
+      width: 90,
+      muted: true,
+      filter: <NumberInput label='NZ number 1' compact value={filter_pl_player_nzb1} onChangeText={setFilter_pl_player_nzb1} />
+    },
+    {
+      key: 'pl_name1',
+      heading: 'Player 1',
+      width: 170,
+      grow: true,
+      filter: <TextFilterInput label='Player 1' compact value={filter_pl_name1} onChangeText={setFilter_pl_name1} placeholder='Player 1' />
+    },
+    {
+      key: 'pl_player_nzb2',
+      heading: 'NZ#',
+      width: 90,
+      muted: true,
+      filter: <NumberInput label='NZ number 2' compact value={filter_pl_player_nzb2} onChangeText={setFilter_pl_player_nzb2} />
+    },
+    {
+      key: 'pl_name2',
+      heading: 'Player 2',
+      width: 170,
+      grow: true,
+      filter: <TextFilterInput label='Player 2' compact value={filter_pl_name2} onChangeText={setFilter_pl_name2} placeholder='Player 2' />
+    },
+    { key: 'a2_score_avg', heading: 'Avg', width: 90, align: 'right', bold: true, filter: scoringFilter },
+    { key: 'a2_sessions', heading: 'Sessions', width: 100, align: 'right', filter: minFilter },
+    { key: 'pair', heading: '', width: 70, align: 'right' }
+  ]
+  const playersTableRows = isTablet && isPlayers ? playersPager.pageRows.map(row => rankPlayerTableRow(row, score_type)) : []
+  const partnersTableRows = isTablet && isPartnerships ? partnersPager.pageRows.map(row => rankPartnerTableRow(row, score_type)) : []
+  const tableColumns = isPlayers ? playersColumns : partnersColumns
+  const tableRows = isPlayers ? playersTableRows : partnersTableRows
+  const pager = isPlayers ? playersPager : partnersPager
+
+  if (isTablet) {
+    return (
+      <Panel heading='Rankings' note={tabletNote} right={clearLink}>
+        <View style={styles.tabletChoices}>
+          <SectionTabs choices={TABS} selected={tab} onSelect={setTab} />
+          <GroupChips label='Tournament Type' selected={group} onSelect={setGroup} />
+          <PeriodChips selected={period} onSelect={setPeriod} />
+        </View>
+        <DataTable columns={tableColumns} rows={tableRows} filtersFirst emptyMessage='Nothing matches these choices and filters.' />
+        <TablePager pager={pager} />
+      </Panel>
+    )
+  }
 
   return (
     <ListBox heading={heading}>
@@ -303,6 +420,57 @@ function rankPartnerListRow(
 }
 
 //----------------------------------------------------------------------------------------------
+//  rankPlayerTableRow — one Rankings Players row as table cells (tablet)
+//  Params:  row        — the ranking row
+//           score_type — the scoring type shown
+//  Returns: the TableRow; tapping it opens the player
+//----------------------------------------------------------------------------------------------
+function rankPlayerTableRow(row: RankPlayerRow, score_type: string): TableRow {
+  const player = row.player
+  const nameCell = <LinkText label={player.pl_name} bold onPress={() => openPlayer(player.pl_plid)} />
+  const tableRow: TableRow = {
+    key: String(player.pl_plid),
+    cells: {
+      rank: row.stats.a1_avg_rank === null ? '—' : String(row.stats.a1_avg_rank),
+      pl_player_nzb: player.pl_player_nzb > 0 ? String(player.pl_player_nzb) : '—',
+      pl_name: nameCell,
+      a1_score_avg: formatScoreValue(score_type, row.stats.a1_score_avg),
+      a1_sessions: String(row.stats.a1_sessions),
+      pl_grade: player.pl_grade || '—',
+      cl_club: row.cl_club || '—'
+    },
+    onPress: () => openPlayer(player.pl_plid)
+  }
+  return tableRow
+}
+
+//----------------------------------------------------------------------------------------------
+//  rankPartnerTableRow — one Rankings Partnerships row as table cells (tablet)
+//  Params:  row        — the ranking row
+//           score_type — the scoring type shown
+//  Returns: the TableRow; tapping it (or "Pair ›") opens the partnership, a name the player
+//----------------------------------------------------------------------------------------------
+function rankPartnerTableRow(row: RankPartnerRow, score_type: string): TableRow {
+  const player1 = row.player1
+  const player2 = row.player2
+  const tableRow: TableRow = {
+    key: String(row.pa_paid),
+    cells: {
+      rank: row.stats.a2_avg_rank === null ? '—' : String(row.stats.a2_avg_rank),
+      pl_player_nzb1: player1.pl_player_nzb > 0 ? String(player1.pl_player_nzb) : '—',
+      pl_name1: <LinkText label={player1.pl_name} onPress={() => openPlayer(player1.pl_plid)} />,
+      pl_player_nzb2: player2.pl_player_nzb > 0 ? String(player2.pl_player_nzb) : '—',
+      pl_name2: <LinkText label={player2.pl_name} onPress={() => openPlayer(player2.pl_plid)} />,
+      a2_score_avg: formatScoreValue(score_type, row.stats.a2_score_avg),
+      a2_sessions: String(row.stats.a2_sessions),
+      pair: <LinkText label='Pair ›' small onPress={() => openPartnership(player1.pl_plid, player2.pl_plid)} />
+    },
+    onPress: () => openPartnership(player1.pl_plid, player2.pl_plid)
+  }
+  return tableRow
+}
+
+//----------------------------------------------------------------------------------------------
 //  openPlayer — opens a player's screen
 //  Params:  pl_plid — the player
 //----------------------------------------------------------------------------------------------
@@ -320,3 +488,7 @@ function openPartnership(pl_plid1: number, pl_plid2: number): void {
     params: { pl_plid1: String(pl_plid1), pl_plid2: String(pl_plid2) }
   })
 }
+
+const styles = StyleSheet.create({
+  tabletChoices: { gap: 8, marginBottom: 8 }
+})
