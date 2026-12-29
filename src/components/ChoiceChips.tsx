@@ -1,8 +1,8 @@
 //==============================================================================================
 //  1) DESCRIPTION
-//    ChoiceChips — a labelled row of small buttons choosing one value (the chosen one drawn
-//    outlined), built on ActionButton. Used for every one-of-a-few choice, so they all look
-//    the same. The named wrappers below hold each fixed choice set once:
+//    ChoiceChips — a labelled row of small buttons choosing one value (the chosen one filled in
+//    BUTTON_COLOR), built on rs7-shared-native's MyTab pill. Used for every one-of-a-few choice,
+//    so they all look the same. The named wrappers below hold each fixed choice set once:
 //      ScoreTypeChips   — MP / VP / XIMP, optionally with "All" first (FILTER_ALL)
 //      GroupChips       — All / A / B / C (STATS_GROUP_ALL, TOURNAMENT_GROUPS)
 //      PeriodChips      — All time / Last 12 months (STATS_PERIOD_ALL / _RECENT)
@@ -21,13 +21,16 @@
 //    2026-12-26 — new (PLAN_web-parity)
 //    2026-12-29 — GroupChips takes an optional label; SCORE_TYPE_CHOICES(_WITH_ALL) and
 //                 sessionsMinChoices exported (PLAN_performance-graphs step 7d)
+//    2026-12-30 — the buttons are MyTab pills (were ActionButtons): unchosen white, chosen
+//                 filled (PLAN_move-to-rs7-shared-native-components)
 //==============================================================================================
 
 import { StyleSheet, Text, View } from 'react-native'
+import { MyTab } from 'rs7-shared-native/MyTab'
 
-import ActionButton from '@/components/ActionButton'
 import {
   APP_FONTS,
+  BUTTON_COLOR,
   FILTER_ALL,
   SCORING_TYPES,
   STATS_GROUP_ALL,
@@ -70,7 +73,9 @@ export default function ChoiceChips<T extends string | number>(props: Props<T>) 
     <View style={styles.row}>
       {showLabel && <Text style={styles.label}>{label}</Text>}
       {buttons.map(button => (
-        <ActionButton key={button.key} label={button.label} small selected={button.isSelected} onPress={() => onSelect(button.value)} />
+        <MyTab key={button.key} variant='pill' active={button.isSelected} activeColor={BUTTON_COLOR} onPress={() => onSelect(button.value)}>
+          {button.label}
+        </MyTab>
       ))}
     </View>
   )

@@ -22,27 +22,38 @@
 //    2026-12-26 — Home / Players / Rankings tabs (PLAN_web-parity)
 //    2026-12-29 — tablet layout (web home page, Sessions tab) and the Layout setting in the
 //                 footer (PLAN_performance-graphs steps 7a, 7d)
+//    2026-12-30 — rs7-shared-native's components (MyButton, MyInput, MyListBox, MyListRow,
+//                 MyScreenScroll, MyUpdateBanner) and appVersion
+//                 (PLAN_move-to-rs7-shared-native-components)
 //==============================================================================================
 
 import { useEffect, useState } from 'react'
-import { Platform, StyleSheet, Text, TextInput, View } from 'react-native'
+import { Platform, StyleSheet, Text, View } from 'react-native'
 import { router } from 'expo-router'
+import { appVersion, isNewerVersion, latestReleaseVersion } from 'rs7-shared-native/appVersion'
+import { MyButton } from 'rs7-shared-native/MyButton'
+import { MyInput } from 'rs7-shared-native/MyInput'
+import MyListBox from 'rs7-shared-native/MyListBox'
+import MyListRow from 'rs7-shared-native/MyListRow'
+import MyScreenScroll from 'rs7-shared-native/MyScreenScroll'
+import MyUpdateBanner from 'rs7-shared-native/MyUpdateBanner'
 
-import ActionButton from '@/components/ActionButton'
 import ChoiceChips from '@/components/ChoiceChips'
 import HomePanels from '@/components/HomePanels'
 import InfoBox from '@/components/InfoBox'
-import ListBox from '@/components/ListBox'
-import ListRow from '@/components/ListRow'
 import PlayersTab from '@/components/PlayersTab'
 import RankingsTab from '@/components/RankingsTab'
-import ScreenScroll from '@/components/ScreenScroll'
 import SectionTabs from '@/components/SectionTabs'
 import SessionsTab from '@/components/SessionsTab'
 import { ResultsUpTo } from '@/components/TabletHeader'
-import UpdateBanner from '@/components/UpdateBanner'
-import { appVersion, isNewerVersion, latestReleaseVersion } from '@/appVersion'
-import { APP_BAR_COLOR, APP_FONTS, HOME_LATEST_SESSIONS_LIMIT, LAYOUT_SETTINGS, PLAYER_SEARCH_MIN_CHARS, TEST_BUILD } from '@/constants'
+import {
+  APP_FONTS,
+  GITHUB_LATEST_RELEASE_URL,
+  HOME_LATEST_SESSIONS_LIMIT,
+  LAYOUT_SETTINGS,
+  PLAYER_SEARCH_MIN_CHARS,
+  TEST_BUILD
+} from '@/constants'
 import { formatRecentForm, formatSessionDate } from '@/format'
 import { useLayout } from '@/layoutContext'
 import { useMyPlayers } from '@/myPlayersContext'
@@ -69,7 +80,7 @@ export default function HomeScreen() {
   useEffect(() => {
     async function checkForUpdate() {
       if (Platform.OS !== 'android' || TEST_BUILD) return
-      const version = await latestReleaseVersion()
+      const version = await latestReleaseVersion(GITHUB_LATEST_RELEASE_URL)
       setLatestVersion(version)
     }
     checkForUpdate()
@@ -114,14 +125,16 @@ export default function HomeScreen() {
   const rankingsTab = showRankingsTab && snapshot !== null ? <RankingsTab snapshot={snapshot} /> : null
   const snapshotBox = (
     <InfoBox title={boxTitle} lines={boxLines}>
-      <ActionButton label={downloadLabel} onPress={downloadSnapshot} disabled={isBusy} />
+      <MyButton onPress={downloadSnapshot} disabled={isBusy}>
+        {downloadLabel}
+      </MyButton>
       {showDownloadError && <Text style={styles.error}>{downloadErrorText}</Text>}
     </InfoBox>
   )
 
   return (
-    <ScreenScroll gap={12}>
-      {showUpdateBanner && <UpdateBanner latestVersion={bannerVersion} onPress={openUpdate} />}
+    <MyScreenScroll gap={12}>
+      {showUpdateBanner && <MyUpdateBanner latestVersion={bannerVersion} onPress={openUpdate} />}
       {resultsUpTo}
       {hasSnapshot && <SectionTabs choices={tabs} selected={shownTab} onSelect={setTab} />}
       {showPhoneHome && snapshotBox}
@@ -131,9 +144,8 @@ export default function HomeScreen() {
       {sessionsTab}
       {rankingsTab}
       {showHomeLists && (
-        <ListBox heading='Find a player'>
-          <TextInput
-            style={styles.search}
+        <MyListBox heading='Find a player'>
+          <MyInput
             value={searchText}
             onChangeText={setSearchText}
             placeholder='Type part of a name'
@@ -142,29 +154,29 @@ export default function HomeScreen() {
           />
           {showNoMatch && <Text style={styles.note}>No player matches.</Text>}
           {searchRows.map(player => (
-            <ListRow key={player.pl_plid} title={player.pl_name} detail={player.pl_grade} onPress={() => openPlayer(player.pl_plid)} />
+            <MyListRow key={player.pl_plid} title={player.pl_name} detail={player.pl_grade} onPress={() => openPlayer(player.pl_plid)} />
           ))}
-        </ListBox>
+        </MyListBox>
       )}
       {showMyPlayers && (
-        <ListBox heading='My players'>
+        <MyListBox heading='My players'>
           {myPlayerRows.map(row => (
-            <ListRow key={row.pl_plid} title={row.title} detail={row.detail} onPress={() => openPlayer(row.pl_plid)} />
+            <MyListRow key={row.pl_plid} title={row.title} detail={row.detail} onPress={() => openPlayer(row.pl_plid)} />
           ))}
-        </ListBox>
+        </MyListBox>
       )}
       {showHomeLists && (
-        <ListBox heading='Latest events'>
+        <MyListBox heading='Latest events'>
           {eventRows.map(row => (
-            <ListRow key={row.se_seid} title={row.title} detail={row.detail} onPress={() => openSession(row.se_seid)} />
+            <MyListRow key={row.se_seid} title={row.title} detail={row.detail} onPress={() => openSession(row.se_seid)} />
           ))}
-        </ListBox>
+        </MyListBox>
       )}
       <Text style={styles.version}>{versionText}</Text>
       <View style={styles.layoutSetting}>
         <ChoiceChips label='Layout' choices={LAYOUT_CHOICES} selected={layoutSetting} onSelect={setLayoutSetting} />
       </View>
-    </ScreenScroll>
+    </MyScreenScroll>
   )
 }
 
@@ -253,16 +265,6 @@ function openUpdate(): void {
 }
 
 const styles = StyleSheet.create({
-  search: {
-    backgroundColor: '#ffffff',
-    borderRadius: 8,
-    borderWidth: 1,
-    borderColor: APP_BAR_COLOR,
-    paddingVertical: 8,
-    paddingHorizontal: 12,
-    fontFamily: APP_FONTS.regular,
-    fontSize: 16
-  },
   note: { fontFamily: APP_FONTS.regular, fontSize: 14, color: '#000000' },
   error: { fontFamily: APP_FONTS.bold, fontSize: 14, color: '#b91c1c' },
   version: { color: '#9ca3af', fontFamily: APP_FONTS.regular, fontSize: 12, textAlign: 'center', marginTop: 12 },

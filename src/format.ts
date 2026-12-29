@@ -5,6 +5,7 @@
 //    Exports:
 //      formatScoreValue  — a score by its scoring type: MP '51.80%', VP / XIMP '14.20'
 //      formatSessionDate — a session date NZ style: 'Sat 12 Dec 2026' (or '12 Dec 2026')
+//      formatMonthYear   — the graph's date label: 'Dec 26'
 //      formatRecentForm  — one recent-form line: 'MP: 51.80% all-time · 54.20% last 20 ▲'
 //      formatStatsTitle  — a stats row's title: 'MP · All time · Group A'
 //      formatStatsDetail — a stats row's detail: '52.10% · 34 sessions · rank 12 of 300'
@@ -17,6 +18,7 @@
 //  3) CHANGE HISTORY
 //    2026-12-24 — new: copied from rs7-bridge-tracker; formatStatsTitle / formatStatsDetail
 //                 added for the Stats lists
+//    2026-12-29 — formatMonthYear for the graph (PLAN_build-the-performance-graphs)
 //==============================================================================================
 
 import { RECENT_FORM_SESSIONS, STATS_GROUP_ALL, STATS_PERIOD_LABELS } from '@/constants'
@@ -54,6 +56,20 @@ export function formatSessionDate(se_date: string, withWeekday: boolean = true):
   const dayMonthYear = `${day} ${MONTH_SHORT[month - 1]} ${year}`
   const display = withWeekday ? `${weekday} ${dayMonthYear}` : dayMonthYear
   return display
+}
+
+//----------------------------------------------------------------------------------
+//  formatMonthYear — a session date as the graph's short date label (web PerformanceChart
+//  fmtDate, 'en-NZ' month 'short' year '2-digit'), from the date's own month and year
+//  Params:  se_date — 'YYYY-MM-DD'
+//  Returns: e.g. 'Dec 26'; '' for an empty date
+//----------------------------------------------------------------------------------
+export function formatMonthYear(se_date: string): string {
+  if (!se_date) return ''
+  const [year, month] = se_date.slice(0, 10).split('-').map(Number)
+  if (!year || !month) return se_date
+  const label = `${MONTH_SHORT[month - 1]} ${String(year % 100).padStart(2, '0')}`
+  return label
 }
 
 //----------------------------------------------------------------------------------

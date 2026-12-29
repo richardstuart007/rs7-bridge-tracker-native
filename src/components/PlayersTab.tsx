@@ -1,7 +1,7 @@
 //==============================================================================================
 //  1) DESCRIPTION
 //    PlayersTab — Home's Players tab: every player, A–Z, with the web Players tab's filters.
-//    Phone: the filters in a FilterPanel above, one two-line ListRow per player (name ★ when in
+//    Phone: the filters in a FilterPanel above, one two-line MyListRow per player (name ★ when in
 //    My players · MP average · sessions; grade · club); HISTORY_PAGE_SIZE rows at first, Show
 //    more adds as many again. Tablet: the web's table — Name, NZ#, Rank, Grade, Club, Rating,
 //    A Pts, Avg %, Sessions, Mine (star) — with a filter under each heading and pages of
@@ -20,25 +20,28 @@
 //    2026-12-26 — new (PLAN_web-parity)
 //    2026-12-29 — tablet table with paging; phone rows two lines, minimum filters tablet only
 //                 (PLAN_performance-graphs steps 7d, 7e)
+//    2026-12-30 — rs7-shared-native's components; tablet "Members only" is a MyTab pill
+//                 (PLAN_move-to-rs7-shared-native-components)
 //==============================================================================================
 
 import { useEffect, useMemo, useState } from 'react'
 import { StyleSheet, View } from 'react-native'
 import { router } from 'expo-router'
+import { MyButton } from 'rs7-shared-native/MyButton'
+import MyListBox from 'rs7-shared-native/MyListBox'
+import MyListRow from 'rs7-shared-native/MyListRow'
+import { MyTab } from 'rs7-shared-native/MyTab'
 
-import ActionButton from '@/components/ActionButton'
 import ChoiceChips, { type Choice } from '@/components/ChoiceChips'
 import DataTable, { type TableColumn, type TableRow } from '@/components/DataTable'
 import { NumberInput, TextFilterInput } from '@/components/FilterInputs'
 import FilterPanel from '@/components/FilterPanel'
 import LinkText from '@/components/LinkText'
-import ListBox from '@/components/ListBox'
-import ListRow from '@/components/ListRow'
 import MultiPicker from '@/components/MultiPicker'
 import Panel from '@/components/Panel'
 import StarButton from '@/components/StarButton'
 import TablePager, { usePager } from '@/components/TablePager'
-import { HISTORY_PAGE_SIZE, PLAYERS_MEMBERS_ONLY_DEFAULT } from '@/constants'
+import { BUTTON_COLOR, HISTORY_PAGE_SIZE, PLAYERS_MEMBERS_ONLY_DEFAULT } from '@/constants'
 import { formatScoreValue } from '@/format'
 import { useLayout } from '@/layoutContext'
 import { clubChoices, gradeChoices, rankChoices } from '@/lookupChoices'
@@ -137,7 +140,9 @@ export default function PlayersTab(props: Props) {
       filter: (
         <View style={styles.nzbFilter}>
           <NumberInput label='NZ number' compact value={filter_pl_player_nzb} onChangeText={setFilter_pl_player_nzb} />
-          <ActionButton label='Members only' small selected={filter_members_only} onPress={() => setFilter_members_only(!filter_members_only)} />
+          <MyTab variant='pill' active={filter_members_only} activeColor={BUTTON_COLOR} onPress={() => setFilter_members_only(!filter_members_only)}>
+            Members only
+          </MyTab>
         </View>
       )
     },
@@ -186,7 +191,7 @@ export default function PlayersTab(props: Props) {
   }
 
   return (
-    <ListBox heading={heading}>
+    <MyListBox heading={heading}>
       <FilterPanel activeCount={activeCount} onClear={clearFilters}>
         <TextFilterInput label='Name' value={filter_pl_name} onChangeText={setFilter_pl_name} placeholder='Any part of the name' />
         <NumberInput label='NZ number' value={filter_pl_player_nzb} onChangeText={setFilter_pl_player_nzb} />
@@ -195,12 +200,12 @@ export default function PlayersTab(props: Props) {
         <MultiPicker label='Grade' choices={grades} selected={filter_pl_grade} onChange={setFilter_pl_grade} />
         <MultiPicker label='Club' choices={clubs} selected={filter_pl_club_nzb} onChange={setFilter_pl_club_nzb} />
       </FilterPanel>
-      {isEmpty && <ListRow title='No players' detail='No player matches the filters.' />}
+      {isEmpty && <MyListRow title='No players' detail='No player matches the filters.' />}
       {shownRows.map(row => (
-        <ListRow key={row.pl_plid} title={row.title} detail={row.detail} onPress={() => openPlayer(row.pl_plid)} />
+        <MyListRow key={row.pl_plid} title={row.title} detail={row.detail} onPress={() => openPlayer(row.pl_plid)} />
       ))}
-      {showMore && <ActionButton label='Show more' onPress={() => setShownCount(shownCount + HISTORY_PAGE_SIZE)} />}
-    </ListBox>
+      {showMore && <MyButton onPress={() => setShownCount(shownCount + HISTORY_PAGE_SIZE)}>Show more</MyButton>}
+    </MyListBox>
   )
 
   //----------------------------------------------------------------------------------------------
@@ -220,7 +225,7 @@ export default function PlayersTab(props: Props) {
 }
 
 //----------------------------------------------------------------------------------------------
-//  playerListRow — one Players row as two-line ListRow text (phone)
+//  playerListRow — one Players row as two-line MyListRow text (phone)
 //  Params:  row       — the Players row
 //           myPlidSet — the starred pl_plids
 //  Returns: pl_plid, title (★ when starred, name, MP average, sessions) and detail (grade ·

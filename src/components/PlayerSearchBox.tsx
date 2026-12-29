@@ -14,11 +14,13 @@
 //
 //  3) CHANGE HISTORY
 //    2026-12-29 — new (PLAN_performance-graphs step 7b)
+//    2026-12-30 — the box is rs7-shared-native's MyInput (PLAN_move-to-rs7-shared-native-components)
 //==============================================================================================
 
 import { useState } from 'react'
-import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
+import { Pressable, StyleSheet, Text, View } from 'react-native'
 import { router } from 'expo-router'
+import { MyInput } from 'rs7-shared-native/MyInput'
 
 import { APP_FONTS, PLAYER_SEARCH_MIN_CHARS } from '@/constants'
 import { searchPlayers, type SnapshotIndex } from '@/snapshotQueries'
@@ -43,14 +45,7 @@ export default function PlayerSearchBox(props: Props) {
 
   return (
     <View style={styles.box}>
-      <TextInput
-        style={styles.input}
-        value={searchText}
-        onChangeText={setSearchText}
-        placeholder={placeholder}
-        autoCorrect={false}
-        autoCapitalize='words'
-      />
+      <MyInput value={searchText} onChangeText={setSearchText} placeholder={placeholder} autoCorrect={false} autoCapitalize='words' />
       {showList && (
         <View style={styles.list}>
           {showNoMatch && <Text style={styles.none}>No player matches.</Text>}
@@ -76,16 +71,6 @@ export default function PlayerSearchBox(props: Props) {
 
 const styles = StyleSheet.create({
   box: { gap: 2 },
-  input: {
-    backgroundColor: '#ffffff',
-    borderRadius: 4,
-    borderWidth: 1,
-    borderColor: '#d1d5db',
-    paddingVertical: 6,
-    paddingHorizontal: 10,
-    fontFamily: APP_FONTS.regular,
-    fontSize: TABLET_TEXT.body
-  },
   list: { borderWidth: 1, borderColor: TABLET_COLORS.border, borderRadius: 4, backgroundColor: '#ffffff' },
   none: { fontFamily: APP_FONTS.regular, fontSize: TABLET_TEXT.body, color: TABLET_COLORS.faint, padding: 8 },
   match: { paddingVertical: 6, paddingHorizontal: 10, borderBottomWidth: 1, borderBottomColor: TABLET_COLORS.rowBorder },

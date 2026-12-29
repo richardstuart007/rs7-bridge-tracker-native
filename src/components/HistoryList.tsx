@@ -1,7 +1,7 @@
 //==============================================================================================
 //  1) DESCRIPTION
-//    HistoryList — a player's or a pair's sessions, newest first, in a ListBox, with the web's
-//    History filters in a FilterPanel above. One ListRow per session: date and scoring; partner
+//    HistoryList — a player's or a pair's sessions, newest first, in a MyListBox, with the web's
+//    History filters in a FilterPanel above. One MyListRow per session: date and scoring; partner
 //    (when shown) and score; club, event and "Summary" on a summary row; the pair's place
 //    ("3 / 14") as the badge. Tapping a row opens that session with the player's pair
 //    highlighted. Shows HISTORY_PAGE_SIZE rows at first; Show more adds as many again. Used by
@@ -12,6 +12,8 @@
 //
 //    Parameters:
 //      rows        — the sessions (playerHistory), summaries included
+//      history     — the History filters and the rows passing them (useHistoryFilters, held
+//                    by HistoryWithGraph so the graph uses the same filters)
 //      pl_plid     — the player whose pair is highlighted on the session opened
 //      showPartner — true to name the partner on each row and offer the Partner filter (the
 //                    player's History; the Partnership screen leaves both out, as every row
@@ -27,20 +29,24 @@
 //    2026-12-26 — filters, place badge, club and Summary on each row (PLAN_web-parity)
 //    2026-12-29 — tablet table with paging; phone detail on one line (PLAN_performance-graphs
 //                 steps 7d, 7e)
+//    2026-12-29 — filters come in through the history prop (useHistoryFilters), so the graph
+//                 shares them (PLAN_build-the-performance-graphs)
+//    2026-12-30 — rs7-shared-native's components (My… names; MyButton for ActionButton)
+//                 (PLAN_move-to-rs7-shared-native-components)
 //==============================================================================================
 
 import { useEffect, useMemo, useState } from 'react'
 import { router } from 'expo-router'
 
-import ActionButton from '@/components/ActionButton'
+import { MyButton } from 'rs7-shared-native/MyButton'
 import ChoiceChips, { SCORE_TYPE_CHOICES_WITH_ALL, ScoreTypeChips, type Choice } from '@/components/ChoiceChips'
 import ChoicePicker from '@/components/ChoicePicker'
 import DataTable, { type TableColumn, type TableRow } from '@/components/DataTable'
 import { TextFilterInput } from '@/components/FilterInputs'
 import FilterPanel from '@/components/FilterPanel'
 import LinkText from '@/components/LinkText'
-import ListBox from '@/components/ListBox'
-import ListRow from '@/components/ListRow'
+import MyListBox from 'rs7-shared-native/MyListBox'
+import MyListRow from 'rs7-shared-native/MyListRow'
 import MultiPicker from '@/components/MultiPicker'
 import Panel from '@/components/Panel'
 import SummaryBadge from '@/components/SummaryBadge'
@@ -55,10 +61,12 @@ import {
 } from '@/constants'
 import { formatScoreValue, formatSessionDate } from '@/format'
 import { useLayout } from '@/layoutContext'
-import { filterHistory, type HistoryRow } from '@/snapshotQueries'
+import type { HistoryRow } from '@/snapshotQueries'
+import type { HistoryFiltersState } from '@/useHistoryFilters'
 
 type Props = {
   rows: HistoryRow[]
+  history: HistoryFiltersState
   pl_plid: number
   showPartner: boolean
 }
@@ -75,18 +83,31 @@ const SUMMARY_CHOICES: Choice<string>[] = [
 const TOURNAMENT_CHOICES: Choice<string>[] = TOURNAMENT_GROUPS.map(value => ({ value, label: value }))
 
 export default function HistoryList(props: Props) {
-  const { rows, pl_plid, showPartner } = props
+  const { rows, history, pl_plid, showPartner } = props
+  const {
+    filter_se_date_from,
+    setFilter_se_date_from,
+    filter_se_day_of_week,
+    setFilter_se_day_of_week,
+    filter_partner_plid,
+    setFilter_partner_plid,
+    filter_se_event_name,
+    setFilter_se_event_name,
+    filter_se_club_nzb,
+    setFilter_se_club_nzb,
+    filter_se_tournament,
+    setFilter_se_tournament,
+    filter_se_event_type,
+    setFilter_se_event_type,
+    filter_se_is_summary,
+    setFilter_se_is_summary,
+    filter_se_score_type,
+    setFilter_se_score_type,
+    filteredRows,
+    activeCount
+  } = history
 
   const [shownCount, setShownCount] = useState(HISTORY_PAGE_SIZE)
-  const [filter_se_date_from, setFilter_se_date_from] = useState('')
-  const [filter_se_day_of_week, setFilter_se_day_of_week] = useState<string>(FILTER_ALL)
-  const [filter_partner_plid, setFilter_partner_plid] = useState<Set<string>>(new Set())
-  const [filter_se_event_name, setFilter_se_event_name] = useState('')
-  const [filter_se_club_nzb, setFilter_se_club_nzb] = useState<Set<string>>(new Set())
-  const [filter_se_tournament, setFilter_se_tournament] = useState<Set<string>>(new Set())
-  const [filter_se_event_type, setFilter_se_event_type] = useState<Set<string>>(new Set())
-  const [filter_se_is_summary, setFilter_se_is_summary] = useState<string>(FILTER_ALL)
-  const [filter_se_score_type, setFilter_se_score_type] = useState<string>(FILTER_ALL)
 
   const { isTablet } = useLayout()
 
@@ -99,35 +120,8 @@ export default function HistoryList(props: Props) {
     filter_se_tournament, filter_se_event_type, filter_se_is_summary, filter_se_score_type])
 
   const choices = useMemo(() => historyChoices(rows), [rows])
-  const filteredRows = useMemo(
-    () =>
-      filterHistory(rows, {
-        se_date_from: filter_se_date_from.trim(),
-        se_day_of_week: filter_se_day_of_week,
-        partner_plid: filter_partner_plid,
-        se_event_name: filter_se_event_name,
-        se_club_nzb: filter_se_club_nzb,
-        se_tournament: filter_se_tournament,
-        se_event_type: filter_se_event_type,
-        se_is_summary: filter_se_is_summary,
-        se_score_type: filter_se_score_type
-      }),
-    [rows, filter_se_date_from, filter_se_day_of_week, filter_partner_plid, filter_se_event_name, filter_se_club_nzb,
-      filter_se_tournament, filter_se_event_type, filter_se_is_summary, filter_se_score_type]
-  )
   const pager = usePager(filteredRows)
 
-  const activeCount = [
-    filter_se_date_from.trim() !== '',
-    filter_se_day_of_week !== FILTER_ALL,
-    filter_partner_plid.size > 0,
-    filter_se_event_name.trim() !== '',
-    filter_se_club_nzb.size > 0,
-    filter_se_tournament.size > 0,
-    filter_se_event_type.size > 0,
-    filter_se_is_summary !== FILTER_ALL,
-    filter_se_score_type !== FILTER_ALL
-  ].filter(Boolean).length
   const heading = activeCount > 0 ? `History · ${filteredRows.length} of ${rows.length} sessions` : `History · ${rows.length} sessions`
   const isEmpty = filteredRows.length === 0
   const emptyDetail = rows.length === 0 ? 'Nothing played in this snapshot.' : 'No session matches the filters.'
@@ -217,7 +211,7 @@ export default function HistoryList(props: Props) {
   }
 
   return (
-    <ListBox heading={heading}>
+    <MyListBox heading={heading}>
       <FilterPanel activeCount={activeCount} onClear={clearFilters}>
         <TextFilterInput label='From date' value={filter_se_date_from} onChangeText={setFilter_se_date_from} placeholder='YYYY-MM-DD' />
         <ChoiceChips label='Day' choices={DAY_CHOICES} selected={filter_se_day_of_week} onSelect={setFilter_se_day_of_week} />
@@ -229,27 +223,20 @@ export default function HistoryList(props: Props) {
         <ChoiceChips label='Show' choices={SUMMARY_CHOICES} selected={filter_se_is_summary} onSelect={setFilter_se_is_summary} />
         <ScoreTypeChips selected={filter_se_score_type} onSelect={setFilter_se_score_type} withAll />
       </FilterPanel>
-      {isEmpty && <ListRow title='No sessions' detail={emptyDetail} />}
+      {isEmpty && <MyListRow title='No sessions' detail={emptyDetail} />}
       {shownRows.map(row => (
-        <ListRow key={row.key} title={row.title} detail={row.detail} result={row.result} onPress={() => openSession(row.se_seid, pl_plid)} />
+        <MyListRow key={row.key} title={row.title} detail={row.detail} result={row.result} onPress={() => openSession(row.se_seid, pl_plid)} />
       ))}
-      {showMore && <ActionButton label='Show more' onPress={() => setShownCount(shownCount + HISTORY_PAGE_SIZE)} />}
-    </ListBox>
+      {showMore && <MyButton onPress={() => setShownCount(shownCount + HISTORY_PAGE_SIZE)}>Show more</MyButton>}
+    </MyListBox>
   )
 
   //----------------------------------------------------------------------------------------------
-  //  clearFilters — sets every History filter back to off
+  //  clearFilters — sets every History filter back to off (useHistoryFilters) and the phone list
+  //  back to its first rows
   //----------------------------------------------------------------------------------------------
   function clearFilters(): void {
-    setFilter_se_date_from('')
-    setFilter_se_day_of_week(FILTER_ALL)
-    setFilter_partner_plid(new Set())
-    setFilter_se_event_name('')
-    setFilter_se_club_nzb(new Set())
-    setFilter_se_tournament(new Set())
-    setFilter_se_event_type(new Set())
-    setFilter_se_is_summary(FILTER_ALL)
-    setFilter_se_score_type(FILTER_ALL)
+    history.clearFilters()
     setShownCount(HISTORY_PAGE_SIZE)
   }
 }
@@ -283,7 +270,7 @@ function sortedChoices(map: Map<string, string>): Choice<string>[] {
 }
 
 //----------------------------------------------------------------------------------------------
-//  historyListRow — one History row as ListRow text
+//  historyListRow — one History row as MyListRow text
 //  Params:  row         — the History row
 //           showPartner — true to name the partner
 //  Returns: key, se_seid, title (date · scoring), detail on one line (partner, score, club,

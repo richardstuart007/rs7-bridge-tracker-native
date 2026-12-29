@@ -3,7 +3,8 @@
 //    PartnershipScreen — one pair: a box naming both players with sessions together and the
 //    average per scoring type, the two players (each tappable to their own screen), then a
 //    History / Stats switch. History lists the pair's sessions with filters and place (tap:
-//    the session, the pair highlighted); Stats lists the pair's ta2 rows.
+//    the session, the pair highlighted), with a Data / Graph switch (HistoryWithGraph); Stats
+//    lists the pair's ta2 rows.
 //    Tablet: as the web's partnership view — the tablet header, "Player with Partner" (each
 //    name opens that player), sessions together and the average per scoring type, then the
 //    Data / Graph switch over the History table (no Partner column). No Players box and no
@@ -14,7 +15,7 @@
 //      pl_plid2 — their partner
 //
 //  2) NOTES
-//    The web app's /player/[id]?partner= view, without the graph or export. The web has no
+//    The web app's /player/[id]?partner= view, without the export. The web has no
 //    Stats tab for a pair; the app keeps its own.
 //
 //  3) CHANGE HISTORY
@@ -22,20 +23,22 @@
 //    2026-12-26 — heading: sessions together and average per scoring type; History filters
 //                 and place through HistoryList (PLAN_web-parity)
 //    2026-12-29 — tablet layout as the web's partnership view (PLAN_performance-graphs 7d)
+//    2026-12-29 — phone History gets the Data / Graph switch (PLAN_build-the-performance-graphs)
+//    2026-12-30 — rs7-shared-native's components (My… names; MyButton for ActionButton)
+//                 (PLAN_move-to-rs7-shared-native-components)
 //==============================================================================================
 
 import { useState } from 'react'
 import { StyleSheet, Text, View } from 'react-native'
 import { router, useLocalSearchParams } from 'expo-router'
 
-import HistoryList from '@/components/HistoryList'
 import HistoryWithGraph from '@/components/HistoryWithGraph'
 import InfoBox from '@/components/InfoBox'
 import LinkText from '@/components/LinkText'
-import ListBox from '@/components/ListBox'
-import ListRow from '@/components/ListRow'
+import MyListBox from 'rs7-shared-native/MyListBox'
+import MyListRow from 'rs7-shared-native/MyListRow'
 import Panel from '@/components/Panel'
-import ScreenScroll from '@/components/ScreenScroll'
+import MyScreenScroll from 'rs7-shared-native/MyScreenScroll'
 import SectionTabs from '@/components/SectionTabs'
 import StatsList, { type StatsLine } from '@/components/StatsList'
 import TabletHeader from '@/components/TabletHeader'
@@ -64,9 +67,9 @@ export default function PartnershipScreen() {
   const pa_paid = snapshot === null ? null : findPaid(snapshot, pl_plid1, pl_plid2)
   if (snapshot === null || player1 === undefined || player2 === undefined || pa_paid === null) {
     return (
-      <ScreenScroll>
+      <MyScreenScroll>
         <InfoBox title='Partnership not found' lines={['This pair is not in the downloaded results.']} />
-      </ScreenScroll>
+      </MyScreenScroll>
     )
   }
 
@@ -86,7 +89,7 @@ export default function PartnershipScreen() {
 
   if (isTablet) {
     return (
-      <ScreenScroll gap={12}>
+      <MyScreenScroll gap={12}>
         <TabletHeader snapshot={snapshot} />
         <Panel>
           <View style={styles.names}>
@@ -97,22 +100,22 @@ export default function PartnershipScreen() {
           {headingTexts}
         </Panel>
         <HistoryWithGraph rows={pairHistory} pl_plid={pl_plid1} showPartner={false} />
-      </ScreenScroll>
+      </MyScreenScroll>
     )
   }
 
   return (
-    <ScreenScroll gap={12}>
+    <MyScreenScroll gap={12}>
       <InfoBox title={title} lines={headingLines} />
-      <ListBox heading='Players'>
+      <MyListBox heading='Players'>
         {players.map(player => (
-          <ListRow key={player.pl_plid} title={player.pl_name} detail={player.pl_grade} onPress={() => openPlayer(player.pl_plid)} />
+          <MyListRow key={player.pl_plid} title={player.pl_name} detail={player.pl_grade} onPress={() => openPlayer(player.pl_plid)} />
         ))}
-      </ListBox>
+      </MyListBox>
       <SectionTabs choices={SECTIONS} selected={section} onSelect={setSection} />
-      {showHistory && <HistoryList rows={historyRows} pl_plid={pl_plid1} showPartner={false} />}
+      {showHistory && <HistoryWithGraph rows={historyRows} pl_plid={pl_plid1} showPartner={false} />}
       {showStats && <StatsList lines={statsLines} />}
-    </ScreenScroll>
+    </MyScreenScroll>
   )
 }
 

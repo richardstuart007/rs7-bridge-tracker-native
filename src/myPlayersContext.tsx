@@ -19,11 +19,14 @@
 //
 //  3) CHANGE HISTORY
 //    2026-12-24 — new (plan step 8)
+//    2026-12-30 — failures logged with rs7-shared-native's write_logging (was console.error)
+//                 (PLAN_move-to-rs7-shared-native-components)
 //==============================================================================================
 
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
 import { Platform } from 'react-native'
 import { File, Paths } from 'expo-file-system'
+import { write_logging } from 'rs7-shared-native/write_logging'
 
 import { MY_PLAYERS_FILENAME } from '@/constants'
 
@@ -89,7 +92,7 @@ async function readMyPlids(): Promise<number[]> {
     const plids = Array.isArray(parsed) ? parsed.filter((plid): plid is number => typeof plid === 'number') : []
     return plids
   } catch (error) {
-    console.error('My players not read: ' + (error as Error).message)
+    write_logging({ lg_caller: 'myPlayersContext', lg_functionname: 'readMyPlids', lg_msg: 'My players not read: ' + (error as Error).message, lg_severity: 'E' })
     return []
   }
 }
@@ -114,7 +117,7 @@ async function writeMyPlids(plids: number[]): Promise<void> {
     if (Platform.OS === 'web') localStorage.setItem(MY_PLAYERS_FILENAME, text)
     else await myPlayersFile().write(text)
   } catch (error) {
-    console.error('My players not saved: ' + (error as Error).message)
+    write_logging({ lg_caller: 'myPlayersContext', lg_functionname: 'writeMyPlids', lg_msg: 'My players not saved: ' + (error as Error).message, lg_severity: 'E' })
   }
 }
 

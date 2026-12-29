@@ -6,15 +6,17 @@
 //                         profile sets EXPO_PUBLIC_DISTRIBUTION='test'; app.config.ts gives it
 //                         its own package, so it installs alongside the real app) and when
 //                         running locally from the PC (__DEV__, always false in a built APK)
-//    APP_BAR_COLOR      — dark emerald green: the top bar with the app name
-//    APP_BAR_TEST_COLOR — dark red: the top bar in the test build, so it can't be mistaken for
-//                         the real app
-//    APP_BAR_HEIGHT     — height of that top bar (AppBar), not counting the phone's status strip
-//    BOX_TITLE_COLOR    — clearer dark green: the heading of a ListBox
-//    APP_PALE_COLOR     — pale green: ListBox's background
-//    ROW_COLOR          — butter yellow: a row in a ListBox (text is black)
-//    HIGHLIGHT_COLOR    — pale blue: a highlighted row (the player's own pair on a session)
-//    BUTTON_COLOR       — the blue of an action button (Download)
+//    APP_BAR_COLOR      — dark emerald green: the top bar's colour (rs7-shared-native's MyAppBar
+//                         default is the same, so it isn't passed), used for borders
+//    BOX_TITLE_COLOR    — clearer dark green: a heading, as MyListBox's
+//    APP_PALE_COLOR     — pale green: a picker's list, as MyListBox's background
+//    HIGHLIGHT_COLOR    — pale blue: a highlighted row (the player's own pair on a session; a
+//                         picker's chosen values), passed as MyListRow's backgroundColor
+//    BUTTON_COLOR       — dark blue: the chosen tab or choice (MyTab activeColor), InfoBox
+//
+//    DATABASE_NAME      — the SQLite file in the app's storage (rs7-shared-native's db_start)
+//    SCHEMA_STEPS       — the app's own tables, one step each, run once on each phone in order.
+//                         Empty: so far the database holds only the package's log
 //    APP_FONTS          — the app's own font, Source Sans 3, loaded in _layout.tsx: regular, bold
 //                         and bold italic. One family per style, so never combine them with
 //                         fontWeight or fontStyle
@@ -68,9 +70,12 @@
 //                                   a1_pct_rank is under, with its colour (web; Tailwind green-600,
 //                                   yellow-600, orange-500, red-600)
 //    CONSISTENCY_MIN_SESSIONS     — the label shows only from this many sessions (web)
-//    CHART_HEIGHT_TABLET / _PHONE — the performance graph's height on a tablet (web) and phone;
-//                                   the tablet's empty graph panel uses it until the graphs are
-//                                   built
+//    CHART_HEIGHT_TABLET / _PHONE — the performance graph's height on a tablet (web) and phone
+//    CHART_SMOOTHING_OPTIONS      — the graph's Smooth choices, in sessions (0 = Off) (web)
+//    CHART_TOP_N_PRESELECTED      — partners ticked on the graph at the start, best average
+//                                   first (web)
+//    CHART_X_LABELS_TABLET / _PHONE — the most date labels under the graph (tablet: web
+//                                   xMaxTicksLimit)
 //
 //    ANDROID_APK_URL           — fixed public download of the newest Android release (GitHub
 //                                "latest" release asset); never change
@@ -91,18 +96,26 @@
 //    2026-12-26 — Players, Rankings and History filter values (PLAN_web-parity)
 //    2026-12-28 — NZB_ORIGIN removed with the "View on nzbridge" button
 //    2026-12-29 — tablet layout, table paging and Consistency values (PLAN_performance-graphs)
+//    2026-12-29 — chart Smooth choices, partners ticked at the start, date labels
+//                 (PLAN_build-the-performance-graphs)
+//    2026-12-30 — APP_BAR_TEST_COLOR, APP_BAR_HEIGHT and ROW_COLOR removed: the components moved
+//                 to rs7-shared-native, whose defaults are the same values; DATABASE_NAME
+//                 ('rs7bridgetracker.db') and SCHEMA_STEPS (empty) added
+//                 (PLAN_move-to-rs7-shared-native-components)
 //==============================================================================================
+
+import type { SchemaStep } from 'rs7-shared-native/structures'
 
 export const TEST_BUILD = __DEV__ || process.env.EXPO_PUBLIC_DISTRIBUTION === 'test'
 
 export const APP_BAR_COLOR = '#1F4D3A'
-export const APP_BAR_TEST_COLOR = '#8B1E1E'
-export const APP_BAR_HEIGHT = 44
 export const BOX_TITLE_COLOR = '#166534'
 export const APP_PALE_COLOR = '#E3EDE6'
-export const ROW_COLOR = '#FFF4CC'
 export const HIGHLIGHT_COLOR = '#BFDBFE'
 export const BUTTON_COLOR = '#1d4ed8'
+
+export const DATABASE_NAME = 'rs7bridgetracker.db'
+export const SCHEMA_STEPS: SchemaStep[] = []
 
 export const APP_FONTS = {
   regular: 'SourceSans3_400Regular',
@@ -167,3 +180,7 @@ export const CONSISTENCY_LEVELS = [
 export const CONSISTENCY_MIN_SESSIONS = 10
 export const CHART_HEIGHT_TABLET = 576
 export const CHART_HEIGHT_PHONE = 260
+export const CHART_SMOOTHING_OPTIONS = [0, 5, 10, 20, 50]
+export const CHART_TOP_N_PRESELECTED = 5
+export const CHART_X_LABELS_TABLET = 24
+export const CHART_X_LABELS_PHONE = 6

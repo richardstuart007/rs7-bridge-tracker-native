@@ -1,6 +1,6 @@
 //==============================================================================================
 //  1) DESCRIPTION
-//    StatsList — precomputed stats in a ListBox, one ListRow per row: 'MP · All time · Group A'
+//    StatsList — precomputed stats in a MyListBox, one MyListRow per row: 'MP · All time · Group A'
 //    over '52.10% · 34 sessions · rank 12 of 300'. Used by Player (ta1) and Partnership (ta2);
 //    each screen turns its own rows into StatsLine with formatStatsTitle / formatStatsDetail.
 //
@@ -11,12 +11,14 @@
 //  3) CHANGE HISTORY
 //    2026-12-24 — new
 //    2026-12-26 — children above the rows (PLAN_web-parity)
+//    2026-12-30 — rs7-shared-native's components (My… names; MyButton for ActionButton)
+//                 (PLAN_move-to-rs7-shared-native-components)
 //==============================================================================================
 
 import type { ReactNode } from 'react'
 
-import ListBox from '@/components/ListBox'
-import ListRow from '@/components/ListRow'
+import MyListBox from 'rs7-shared-native/MyListBox'
+import MyListRow from 'rs7-shared-native/MyListRow'
 
 export type StatsLine = {
   key: string
@@ -35,12 +37,12 @@ export default function StatsList(props: Props) {
   const isEmpty = lines.length === 0
 
   return (
-    <ListBox heading='Stats'>
+    <MyListBox heading='Stats'>
       {children}
-      {isEmpty && <ListRow title='No stats' detail='No stats in this snapshot.' />}
+      {isEmpty && <MyListRow title='No stats' detail='No stats in this snapshot.' />}
       {lines.map(line => (
-        <ListRow key={line.key} title={line.title} detail={line.detail} />
+        <MyListRow key={line.key} title={line.title} detail={line.detail} />
       ))}
-    </ListBox>
+    </MyListBox>
   )
 }

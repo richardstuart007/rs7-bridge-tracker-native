@@ -12,11 +12,15 @@
 //    2026-12-20 — page is ScreenScroll (room for the phone's navigation bar)
 //    2026-12-20 — text in the app's own font (APP_FONTS)
 //    2026-12-24 — copied into rs7-bridge-tracker-native (names changed)
+//    2026-12-30 — rs7-shared-native's MyScreenScroll and MyButton (was a drawn button); a failure
+//                 is logged with write_logging (PLAN_move-to-rs7-shared-native-components)
 //==============================================================================================
 
-import { Linking, Pressable, StyleSheet, Text, View } from 'react-native'
+import { Linking, StyleSheet, Text, View } from 'react-native'
+import { MyButton } from 'rs7-shared-native/MyButton'
+import MyScreenScroll from 'rs7-shared-native/MyScreenScroll'
+import { write_logging } from 'rs7-shared-native/write_logging'
 
-import ScreenScroll from '@/components/ScreenScroll'
 import { ANDROID_APK_URL, APP_FONTS } from '@/constants'
 
 const UPDATE_STEPS = [
@@ -32,10 +36,8 @@ export default function UpdateScreen() {
   const steps = UPDATE_STEPS.map((text, index) => ({ key: String(index), label: `${index + 1}.`, text }))
 
   return (
-    <ScreenScroll gap={12}>
-      <Pressable onPress={openDownload} style={styles.downloadButton}>
-        <Text style={styles.downloadText}>Download update</Text>
-      </Pressable>
+    <MyScreenScroll gap={12}>
+      <MyButton onPress={openDownload}>Download update</MyButton>
       <Text style={styles.heading}>How to update</Text>
       {steps.map(step => (
         <View key={step.key} style={styles.step}>
@@ -43,7 +45,7 @@ export default function UpdateScreen() {
           <Text style={styles.stepText}>{step.text}</Text>
         </View>
       ))}
-    </ScreenScroll>
+    </MyScreenScroll>
   )
 }
 
@@ -54,13 +56,16 @@ async function openDownload(): Promise<void> {
   try {
     await Linking.openURL(ANDROID_APK_URL)
   } catch (error) {
-    console.error('Update download could not be opened: ' + (error as Error).message)
+    write_logging({
+      lg_caller: 'update',
+      lg_functionname: 'openDownload',
+      lg_msg: 'Update download could not be opened: ' + (error as Error).message,
+      lg_severity: 'E'
+    })
   }
 }
 
 const styles = StyleSheet.create({
-  downloadButton: { backgroundColor: '#1d4ed8', borderRadius: 8, paddingVertical: 16, alignItems: 'center' },
-  downloadText: { color: '#ffffff', fontFamily: APP_FONTS.bold, fontSize: 18 },
   heading: { fontFamily: APP_FONTS.bold, fontSize: 17, marginTop: 8 },
   step: { flexDirection: 'row', gap: 8 },
   stepNumber: { fontFamily: APP_FONTS.bold, fontSize: 15, width: 22 },

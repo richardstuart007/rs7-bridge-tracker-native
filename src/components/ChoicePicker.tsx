@@ -15,15 +15,17 @@
 //
 //  3) CHANGE HISTORY
 //    2026-12-29 — new (PLAN_performance-graphs step 7b)
+//    2026-12-30 — the list opens in MyPopup (was a full-screen Modal; its × closes it, so no
+//                 Close button), with MyListRow (PLAN_move-to-rs7-shared-native-components)
 //==============================================================================================
 
 import { useState } from 'react'
-import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
+import { Pressable, StyleSheet, Text, View } from 'react-native'
+import MyListRow from 'rs7-shared-native/MyListRow'
+import MyPopup from 'rs7-shared-native/MyPopup'
 
-import ActionButton from '@/components/ActionButton'
 import type { Choice } from '@/components/ChoiceChips'
-import ListRow from '@/components/ListRow'
-import { APP_FONTS, APP_PALE_COLOR, BOX_TITLE_COLOR } from '@/constants'
+import { APP_FONTS, BOX_TITLE_COLOR, HIGHLIGHT_COLOR } from '@/constants'
 
 type Props<T extends string | number> = {
   label: string
@@ -40,7 +42,8 @@ export default function ChoicePicker<T extends string | number>(props: Props<T>)
   const buttonText = choices.find(choice => choice.value === selected)?.label ?? String(selected)
   const rows = choices.map(choice => {
     const isChosen = choice.value === selected
-    const row = { key: String(choice.value), value: choice.value, title: isChosen ? `✓ ${choice.label}` : choice.label, isChosen }
+    const backgroundColor = isChosen ? HIGHLIGHT_COLOR : undefined
+    const row = { key: String(choice.value), value: choice.value, title: isChosen ? `✓ ${choice.label}` : choice.label, backgroundColor }
     return row
   })
 
@@ -49,17 +52,14 @@ export default function ChoicePicker<T extends string | number>(props: Props<T>)
       <Pressable onPress={() => setIsOpen(true)} accessibilityRole='button' style={styles.button}>
         <Text style={styles.buttonText}>{`${buttonText} ▾`}</Text>
       </Pressable>
-      <Modal visible={isOpen} animationType='slide' onRequestClose={() => setIsOpen(false)}>
+      <MyPopup isOpen={isOpen} onClose={() => setIsOpen(false)}>
         <View style={styles.sheet}>
           <Text style={styles.heading}>{label}</Text>
-          <ActionButton label='Close' small onPress={() => setIsOpen(false)} />
-          <ScrollView contentContainerStyle={styles.list}>
-            {rows.map(row => (
-              <ListRow key={row.key} title={row.title} detail='' highlighted={row.isChosen} onPress={() => pick(row.value)} />
-            ))}
-          </ScrollView>
+          {rows.map(row => (
+            <MyListRow key={row.key} title={row.title} detail='' backgroundColor={row.backgroundColor} onPress={() => pick(row.value)} />
+          ))}
         </View>
-      </Modal>
+      </MyPopup>
     </View>
   )
 
@@ -83,7 +83,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 6
   },
   buttonText: { fontFamily: APP_FONTS.regular, fontSize: 12, color: '#000000' },
-  sheet: { flex: 1, backgroundColor: APP_PALE_COLOR, padding: 16, paddingTop: 40, gap: 10 },
-  heading: { fontFamily: APP_FONTS.bold, fontSize: 18, color: BOX_TITLE_COLOR },
-  list: { gap: 6, paddingBottom: 24 }
+  sheet: { gap: 6 },
+  heading: { fontFamily: APP_FONTS.bold, fontSize: 18, color: BOX_TITLE_COLOR }
 })

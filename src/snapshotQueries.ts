@@ -12,6 +12,7 @@
 //      filterHistory      — the History rows that pass the History filters
 //      recentForm         — all-time and recent average per scoring type, for a player
 //      mostPlayedScoreType — the scoring type a player has played most (Partners' default)
+//      mostPlayedInHistory — the same over given History rows (partnership graph's default)
 //      playerPartners     — one row per partner of a player, for one scoring type
 //      playerStats        — a player's ta1 rows
 //      listPlayers        — the Players list: every player passing its filters, A–Z
@@ -40,6 +41,8 @@
 //                 new; playerPartners takes a scoring type and gives the average
 //    2026-12-29 — listSessions (tablet Sessions tab); sessionResults gives both players' NZ
 //                 numbers (PLAN_performance-graphs step 7c)
+//    2026-12-29 — mostPlayedInHistory, which mostPlayedScoreType now calls
+//                 (PLAN_build-the-performance-graphs)
 //==============================================================================================
 
 import {
@@ -418,8 +421,19 @@ export function recentForm(index: SnapshotIndex, pl_plid: number): RecentFormRow
 //  Returns: the scoring type; ties go to the first in SCORING_TYPES; MP when none played
 //----------------------------------------------------------------------------------
 export function mostPlayedScoreType(index: SnapshotIndex, pl_plid: number): string {
+  const best = mostPlayedInHistory(playerHistory(index, pl_plid, null))
+  return best
+}
+
+//----------------------------------------------------------------------------------
+//  mostPlayedInHistory — the scoring type with the most History rows (summaries left out);
+//  the partnership graph's starting choice (web mostPlayedScoreType over the pair's results)
+//  Params:  rows — History rows (playerHistory)
+//  Returns: the scoring type; ties go to the first in SCORING_TYPES; MP when none played
+//----------------------------------------------------------------------------------
+export function mostPlayedInHistory(rows: HistoryRow[]): string {
   const counts = new Map<string, number>()
-  for (const row of playerHistory(index, pl_plid, null)) {
+  for (const row of rows) {
     if (row.session.se_is_summary === true) continue
     counts.set(row.session.se_score_type, (counts.get(row.session.se_score_type) ?? 0) + 1)
   }

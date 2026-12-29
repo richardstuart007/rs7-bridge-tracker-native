@@ -14,7 +14,11 @@
 //
 //  3) CHANGE HISTORY
 //    2026-12-24 — new: copied from questionSetRemote.ts (fetchSetList dropped: no list file)
+//    2026-12-30 — failures logged with rs7-shared-native's write_logging (was console.error)
+//                 (PLAN_move-to-rs7-shared-native-components)
 //==============================================================================================
+
+import { write_logging } from 'rs7-shared-native/write_logging'
 
 import { SNAPSHOT_BASE_URL, SNAPSHOT_FETCH_TIMEOUT_MS, SNAPSHOT_FILENAME } from '@/constants'
 import type { CheckResult } from '@/snapshotCheck'
@@ -54,7 +58,7 @@ async function fetchText(filename: string): Promise<CheckResult<string>> {
     const result: CheckResult<string> = { ok: true, data: text }
     return result
   } catch (error) {
-    console.error('Snapshot not downloaded: ' + (error as Error).message)
+    write_logging({ lg_caller: 'snapshotRemote', lg_functionname: 'fetchText', lg_msg: 'Snapshot not downloaded: ' + (error as Error).message, lg_severity: 'E' })
     const result: CheckResult<string> = {
       ok: false,
       error: 'The results could not be downloaded. Check your internet connection and try again.'

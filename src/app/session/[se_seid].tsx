@@ -22,22 +22,25 @@
 //    2026-12-24 — new
 //    2026-12-28 — "View on nzbridge" button removed
 //    2026-12-29 — tablet layout as the web's session page (PLAN_performance-graphs step 7d)
+//    2026-12-30 — rs7-shared-native's components: the round buttons are MyTab pills, the
+//                 highlighted pair a MyListRow in HIGHLIGHT_COLOR
+//                 (PLAN_move-to-rs7-shared-native-components)
 //==============================================================================================
 
 import { Fragment } from 'react'
 import { StyleSheet, Text, View } from 'react-native'
 import { router, useLocalSearchParams } from 'expo-router'
+import MyListBox from 'rs7-shared-native/MyListBox'
+import MyListRow from 'rs7-shared-native/MyListRow'
+import MyScreenScroll from 'rs7-shared-native/MyScreenScroll'
+import { MyTab } from 'rs7-shared-native/MyTab'
 
-import ActionButton from '@/components/ActionButton'
 import InfoBox from '@/components/InfoBox'
 import LinkText from '@/components/LinkText'
-import ListBox from '@/components/ListBox'
-import ListRow from '@/components/ListRow'
 import Panel from '@/components/Panel'
-import ScreenScroll from '@/components/ScreenScroll'
 import SessionResultsTable from '@/components/SessionResultsTable'
 import TabletHeader from '@/components/TabletHeader'
-import { APP_FONTS } from '@/constants'
+import { APP_FONTS, BUTTON_COLOR, HIGHLIGHT_COLOR } from '@/constants'
 import { formatScoreValue, formatSessionDate } from '@/format'
 import { useLayout } from '@/layoutContext'
 import { useSnapshot } from '@/snapshotContext'
@@ -54,9 +57,9 @@ export default function SessionScreen() {
   const session = snapshot?.sessionBySeid.get(se_seid)
   if (snapshot === null || session === undefined) {
     return (
-      <ScreenScroll>
+      <MyScreenScroll>
         <InfoBox title='Session not found' lines={['This session is not in the downloaded results.']} />
-      </ScreenScroll>
+      </MyScreenScroll>
     )
   }
 
@@ -82,13 +85,14 @@ export default function SessionScreen() {
   })
   const results = sessionResults(snapshot, se_seid)
   const resultRows = results.map(row => {
+    const highlighted = pl_plid !== null && (row.pl_plid1 === pl_plid || row.pl_plid2 === pl_plid)
     const resultRow = {
       re_paid: row.re_paid,
       pl_plid1: row.pl_plid1,
       pl_plid2: row.pl_plid2,
       title: `${row.place}. ${row.pl_name1} & ${row.pl_name2}`,
       detail: formatScoreValue(session.se_score_type, row.re_score_value),
-      highlighted: pl_plid !== null && (row.pl_plid1 === pl_plid || row.pl_plid2 === pl_plid)
+      backgroundColor: highlighted ? HIGHLIGHT_COLOR : undefined
     }
     return resultRow
   })
@@ -123,7 +127,7 @@ export default function SessionScreen() {
 
   if (isTablet) {
     return (
-      <ScreenScroll gap={12}>
+      <MyScreenScroll gap={12}>
         <TabletHeader snapshot={snapshot} />
         <Panel heading={session.se_event_name}>
           {detailTexts}
@@ -135,38 +139,40 @@ export default function SessionScreen() {
           )}
         </Panel>
         <SessionResultsTable rows={results} se_score_type={session.se_score_type} pl_plid={pl_plid} />
-      </ScreenScroll>
+      </MyScreenScroll>
     )
   }
 
   return (
-    <ScreenScroll gap={12}>
+    <MyScreenScroll gap={12}>
       <InfoBox title={session.se_event_name} lines={infoLines} />
       {showRounds && (
         <View style={styles.rounds}>
           {roundButtons.map(button => (
-            <ActionButton
+            <MyTab
               key={button.se_seid}
-              label={button.label}
-              small
-              selected={button.isSelected}
+              variant='pill'
+              active={button.isSelected}
+              activeColor={BUTTON_COLOR}
               onPress={() => openRound(button.se_seid, pl_plid)}
-            />
+            >
+              {button.label}
+            </MyTab>
           ))}
         </View>
       )}
-      <ListBox heading={resultsHeading}>
+      <MyListBox heading={resultsHeading}>
         {resultRows.map(row => (
-          <ListRow
+          <MyListRow
             key={row.re_paid}
             title={row.title}
             detail={row.detail}
-            highlighted={row.highlighted}
+            backgroundColor={row.backgroundColor}
             onPress={() => openPartnership(row.pl_plid1, row.pl_plid2)}
           />
         ))}
-      </ListBox>
-    </ScreenScroll>
+      </MyListBox>
+    </MyScreenScroll>
   )
 }
 

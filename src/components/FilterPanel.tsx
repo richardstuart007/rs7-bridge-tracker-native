@@ -11,12 +11,14 @@
 //
 //  3) CHANGE HISTORY
 //    2026-12-26 — new (PLAN_web-parity)
+//    2026-12-30 — rs7-shared-native's components (My… names; MyButton for ActionButton)
+//                 (PLAN_move-to-rs7-shared-native-components)
 //==============================================================================================
 
 import { useState, type ReactNode } from 'react'
 import { Pressable, StyleSheet, Text, View } from 'react-native'
 
-import ActionButton from '@/components/ActionButton'
+import { MyButton } from 'rs7-shared-native/MyButton'
 import { APP_FONTS, BOX_TITLE_COLOR } from '@/constants'
 
 type Props = {
@@ -41,7 +43,7 @@ export default function FilterPanel(props: Props) {
         <Pressable onPress={() => setIsOpen(!isOpen)} accessibilityRole='button' style={styles.heading}>
           <Text style={styles.headingText}>{headingText}</Text>
         </Pressable>
-        {showClear && <ActionButton label='Clear' small onPress={onClear} />}
+        {showClear && <MyButton onPress={onClear}>Clear</MyButton>}
       </View>
       {isOpen && <View style={styles.body}>{children}</View>}
     </View>

@@ -14,16 +14,22 @@
 //
 //  2) NOTES
 //    A number box keeps its text; the query turns it into a number (an empty or unreadable box
-//    is no filter).
+//    is no filter). Both boxes are rs7-shared-native's MyInput (its own size and border); the
+//    number box is MyInput with the number keyboard, not MyInputNumeric, which allows whole
+//    numbers only (a minimum rating can have decimals). MyInput takes no style, so the box's
+//    width is set by the View around it.
 //
 //  3) CHANGE HISTORY
 //    2026-12-26 — new (PLAN_web-parity)
 //    2026-12-29 — compact (PLAN_performance-graphs step 7b)
+//    2026-12-30 — the boxes are MyInput; compact only hides the label now (MyInput has one
+//                 size) (PLAN_move-to-rs7-shared-native-components)
 //==============================================================================================
 
-import { StyleSheet, Text, TextInput, View } from 'react-native'
+import { StyleSheet, Text, View } from 'react-native'
+import { MyInput } from 'rs7-shared-native/MyInput'
 
-import { APP_BAR_COLOR, APP_FONTS } from '@/constants'
+import { APP_FONTS } from '@/constants'
 
 type Props = {
   label: string
@@ -37,19 +43,13 @@ export function TextFilterInput(props: Props) {
   const { label, value, onChangeText, placeholder, compact = false } = props
 
   const showLabel = !compact
-  const inputStyle = compact ? [styles.input, styles.compact] : styles.input
 
   return (
     <View style={styles.row}>
       {showLabel && <Text style={styles.label}>{label}</Text>}
-      <TextInput
-        style={inputStyle}
-        value={value}
-        onChangeText={onChangeText}
-        placeholder={placeholder}
-        autoCorrect={false}
-        autoCapitalize='none'
-      />
+      <View style={styles.box}>
+        <MyInput value={value} onChangeText={onChangeText} placeholder={placeholder} autoCorrect={false} autoCapitalize='none' />
+      </View>
     </View>
   )
 }
@@ -62,18 +62,14 @@ export function NumberInput(props: Props) {
   const { label, value, onChangeText, placeholder, compact = false } = props
 
   const showLabel = !compact
-  const inputStyle = compact ? [styles.input, styles.compact] : [styles.input, styles.number]
+  const boxStyle = compact ? styles.box : styles.numberBox
 
   return (
     <View style={styles.row}>
       {showLabel && <Text style={styles.label}>{label}</Text>}
-      <TextInput
-        style={inputStyle}
-        value={value}
-        onChangeText={onChangeText}
-        placeholder={placeholder}
-        keyboardType='numeric'
-      />
+      <View style={boxStyle}>
+        <MyInput value={value} onChangeText={onChangeText} placeholder={placeholder} keyboardType='numeric' />
+      </View>
     </View>
   )
 }
@@ -81,17 +77,6 @@ export function NumberInput(props: Props) {
 const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   label: { fontFamily: APP_FONTS.bold, fontSize: 14, color: '#000000', width: 104 },
-  input: {
-    flex: 1,
-    backgroundColor: '#ffffff',
-    borderRadius: 8,
-    borderWidth: 1,
-    borderColor: APP_BAR_COLOR,
-    paddingVertical: 6,
-    paddingHorizontal: 10,
-    fontFamily: APP_FONTS.regular,
-    fontSize: 15
-  },
-  number: { flex: 0, width: 100 },
-  compact: { paddingVertical: 3, paddingHorizontal: 6, borderRadius: 4, borderColor: '#d1d5db', fontSize: 12 }
+  box: { flex: 1 },
+  numberBox: { width: 100 }
 })

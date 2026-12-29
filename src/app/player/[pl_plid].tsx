@@ -16,7 +16,8 @@
 //      pl_plid — the player
 //
 //  2) NOTES
-//    The web app's /player/[id] (PlayerPageClient), without the graph or export. Partners
+//    The web app's /player/[id] (PlayerPageClient), without the export. History has the Data /
+//    Graph switch (HistoryWithGraph) on the phone too. Partners
 //    follows the web's PartnersTable: starts on the most-played scoring type, sorted by
 //    sessions, most first; tapping the sorted column again reverses it; a new column starts
 //    highest first, partner name A–Z. Consistency (web PlayerPageClient): the CONSISTENCY_LEVELS
@@ -30,24 +31,26 @@
 //                 all time per group (PLAN_web-parity)
 //    2026-12-29 — tablet layout as the web's player page; Consistency on Stats
 //                 (PLAN_performance-graphs step 7d)
+//    2026-12-29 — phone History gets the Data / Graph switch (PLAN_build-the-performance-graphs)
+//    2026-12-30 — rs7-shared-native's components (My… names; MyButton for ActionButton)
+//                 (PLAN_move-to-rs7-shared-native-components)
 //==============================================================================================
 
 import { useState } from 'react'
 import { StyleSheet, Text, View } from 'react-native'
 import { router, useLocalSearchParams } from 'expo-router'
 
-import ActionButton from '@/components/ActionButton'
+import { MyButton } from 'rs7-shared-native/MyButton'
 import { ScoreTypeChips, SortChips, type Choice } from '@/components/ChoiceChips'
 import DataTable, { type TableColumn, type TableRow } from '@/components/DataTable'
 import FoldBox from '@/components/FoldBox'
-import HistoryList from '@/components/HistoryList'
 import HistoryWithGraph from '@/components/HistoryWithGraph'
 import InfoBox from '@/components/InfoBox'
-import ListBox from '@/components/ListBox'
-import ListRow from '@/components/ListRow'
+import MyListBox from 'rs7-shared-native/MyListBox'
+import MyListRow from 'rs7-shared-native/MyListRow'
 import Panel from '@/components/Panel'
 import PartnersTable from '@/components/PartnersTable'
-import ScreenScroll from '@/components/ScreenScroll'
+import MyScreenScroll from 'rs7-shared-native/MyScreenScroll'
 import SectionTabs from '@/components/SectionTabs'
 import StarButton from '@/components/StarButton'
 import StatsList, { type StatsLine } from '@/components/StatsList'
@@ -126,9 +129,9 @@ export default function PlayerScreen() {
   const player = snapshot?.playerByPlid.get(pl_plid)
   if (snapshot === null || player === undefined) {
     return (
-      <ScreenScroll>
+      <MyScreenScroll>
         <InfoBox title='Player not found' lines={['This player is not in the downloaded results.']} />
-      </ScreenScroll>
+      </MyScreenScroll>
     )
   }
 
@@ -169,7 +172,7 @@ export default function PlayerScreen() {
 
   if (isTablet) {
     return (
-      <ScreenScroll gap={12}>
+      <MyScreenScroll gap={12}>
         <TabletHeader snapshot={snapshot} />
         <Panel>
           <View style={styles.nameRow}>
@@ -199,33 +202,33 @@ export default function PlayerScreen() {
             <DataTable columns={STATS_COLUMNS} rows={statsTableRows} emptyMessage={statsEmptyMessage} />
           </Panel>
         )}
-      </ScreenScroll>
+      </MyScreenScroll>
     )
   }
 
   return (
-    <ScreenScroll gap={12}>
+    <MyScreenScroll gap={12}>
       <InfoBox title={player.pl_name} lines={summaryLines} right={<StarButton pl_plid={pl_plid} />} />
       <SectionTabs choices={SECTIONS} selected={section} onSelect={setSection} />
-      {showHistory && <HistoryList rows={historyRows} pl_plid={pl_plid} showPartner />}
+      {showHistory && <HistoryWithGraph rows={historyRows} pl_plid={pl_plid} showPartner />}
       {showPartners && (
-        <ListBox heading={partnersHeading}>
+        <MyListBox heading={partnersHeading}>
           <ScoreTypeChips selected={shownScoreType} onSelect={changePartnersScoreType} />
           <SortChips choices={PARTNER_SORT_CHOICES} selected={partnersSort} descending={partnersDescending} onSelect={sortPartners} />
-          {noPartners && <ListRow title='No partners' detail={noPartnersDetail} />}
+          {noPartners && <MyListRow title='No partners' detail={noPartnersDetail} />}
           {partnerRows.map(row => (
-            <ListRow key={row.pl_plid} title={row.title} detail={row.detail} onPress={() => openPartnership(pl_plid, row.pl_plid)} />
+            <MyListRow key={row.pl_plid} title={row.title} detail={row.detail} onPress={() => openPartnership(pl_plid, row.pl_plid)} />
           ))}
-          {showMorePartners && <ActionButton label='Show more' onPress={() => setPartnersShownCount(partnersShownCount + HISTORY_PAGE_SIZE)} />}
-        </ListBox>
+          {showMorePartners && <MyButton onPress={() => setPartnersShownCount(partnersShownCount + HISTORY_PAGE_SIZE)}>Show more</MyButton>}
+        </MyListBox>
       )}
       {showStats && (
         <StatsList lines={statsLines}>
-          {showPoints && <ListRow title='Points' detail={pointsText} />}
+          {showPoints && <MyListRow title='Points' detail={pointsText} />}
           <ScoreTypeChips selected={stats_score_type} onSelect={setStats_score_type} />
         </StatsList>
       )}
-    </ScreenScroll>
+    </MyScreenScroll>
   )
 
   //----------------------------------------------------------------------------------------------

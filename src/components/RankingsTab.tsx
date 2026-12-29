@@ -25,13 +25,15 @@
 //  3) CHANGE HISTORY
 //    2026-12-26 — new (PLAN_web-parity)
 //    2026-12-29 — tablet table with paging (PLAN_performance-graphs step 7d)
+//    2026-12-30 — rs7-shared-native's components (My… names; MyButton for ActionButton)
+//                 (PLAN_move-to-rs7-shared-native-components)
 //==============================================================================================
 
 import { useEffect, useMemo, useState } from 'react'
 import { StyleSheet, View } from 'react-native'
 import { router } from 'expo-router'
 
-import ActionButton from '@/components/ActionButton'
+import { MyButton } from 'rs7-shared-native/MyButton'
 import ChoiceChips, {
   GroupChips,
   PeriodChips,
@@ -46,8 +48,8 @@ import DataTable, { type TableColumn, type TableRow } from '@/components/DataTab
 import { NumberInput, TextFilterInput } from '@/components/FilterInputs'
 import FilterPanel from '@/components/FilterPanel'
 import LinkText from '@/components/LinkText'
-import ListBox from '@/components/ListBox'
-import ListRow from '@/components/ListRow'
+import MyListBox from 'rs7-shared-native/MyListBox'
+import MyListRow from 'rs7-shared-native/MyListRow'
 import MultiPicker from '@/components/MultiPicker'
 import Panel from '@/components/Panel'
 import SectionTabs from '@/components/SectionTabs'
@@ -274,7 +276,7 @@ export default function RankingsTab(props: Props) {
   }
 
   return (
-    <ListBox heading={heading}>
+    <MyListBox heading={heading}>
       <SectionTabs choices={TABS} selected={tab} onSelect={setTab} />
       <GroupChips selected={group} onSelect={setGroup} />
       <PeriodChips selected={period} onSelect={setPeriod} />
@@ -302,15 +304,15 @@ export default function RankingsTab(props: Props) {
           />
         </FilterPanel>
       )}
-      {isEmpty && <ListRow title='None' detail='Nothing matches these choices and filters.' />}
+      {isEmpty && <MyListRow title='None' detail='Nothing matches these choices and filters.' />}
       {playerRows.map(row => (
-        <ListRow key={row.key} title={row.title} detail={row.detail} onPress={() => openPlayer(row.pl_plid)} />
+        <MyListRow key={row.key} title={row.title} detail={row.detail} onPress={() => openPlayer(row.pl_plid)} />
       ))}
       {partnerRows.map(row => (
-        <ListRow key={row.key} title={row.title} detail={row.detail} onPress={() => openPartnership(row.pl_plid1, row.pl_plid2)} />
+        <MyListRow key={row.key} title={row.title} detail={row.detail} onPress={() => openPartnership(row.pl_plid1, row.pl_plid2)} />
       ))}
-      {showMore && <ActionButton label='Show more' onPress={() => setShownCount(shownCount + HISTORY_PAGE_SIZE)} />}
-    </ListBox>
+      {showMore && <MyButton onPress={() => setShownCount(shownCount + HISTORY_PAGE_SIZE)}>Show more</MyButton>}
+    </MyListBox>
   )
 
   //----------------------------------------------------------------------------------------------
@@ -378,7 +380,7 @@ function partnersMinOptions(se_score_type: string): number[] {
 }
 
 //----------------------------------------------------------------------------------------------
-//  rankPlayerListRow — one Rankings Players row as ListRow text
+//  rankPlayerListRow — one Rankings Players row as MyListRow text
 //  Params:  row        — the ranking row
 //           score_type — the scoring type shown
 //  Returns: key, pl_plid, title (stored rank and name) and detail
@@ -398,7 +400,7 @@ function rankPlayerListRow(row: RankPlayerRow, score_type: string): { key: strin
 }
 
 //----------------------------------------------------------------------------------------------
-//  rankPartnerListRow — one Rankings Partnerships row as ListRow text
+//  rankPartnerListRow — one Rankings Partnerships row as MyListRow text
 //  Params:  row        — the ranking row
 //           score_type — the scoring type shown
 //  Returns: key, both pl_plids, title (stored rank and both names) and detail

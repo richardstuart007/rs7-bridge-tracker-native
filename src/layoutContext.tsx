@@ -19,11 +19,14 @@
 //
 //  3) CHANGE HISTORY
 //    2026-12-29 — new (PLAN_performance-graphs step 7a)
+//    2026-12-30 — failures logged with rs7-shared-native's write_logging (was console.error)
+//                 (PLAN_move-to-rs7-shared-native-components)
 //==============================================================================================
 
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
 import { Platform, useWindowDimensions } from 'react-native'
 import { File, Paths } from 'expo-file-system'
+import { write_logging } from 'rs7-shared-native/write_logging'
 
 import { LAYOUT_AUTO, LAYOUT_FILENAME, LAYOUT_PHONE, LAYOUT_SETTINGS, LAYOUT_TABLET, TABLET_MIN_SHORT_SIDE } from '@/constants'
 
@@ -91,7 +94,7 @@ async function readLayoutSetting(): Promise<string> {
     const setting = LAYOUT_SETTINGS.find(choice => choice === parsed) ?? LAYOUT_AUTO
     return setting
   } catch (error) {
-    console.error('Layout setting not read: ' + (error as Error).message)
+    write_logging({ lg_caller: 'layoutContext', lg_functionname: 'readLayoutSetting', lg_msg: 'Layout setting not read: ' + (error as Error).message, lg_severity: 'E' })
     return LAYOUT_AUTO
   }
 }
@@ -116,7 +119,7 @@ async function writeLayoutSetting(value: string): Promise<void> {
     if (Platform.OS === 'web') localStorage.setItem(LAYOUT_FILENAME, text)
     else await layoutFile().write(text)
   } catch (error) {
-    console.error('Layout setting not saved: ' + (error as Error).message)
+    write_logging({ lg_caller: 'layoutContext', lg_functionname: 'writeLayoutSetting', lg_msg: 'Layout setting not saved: ' + (error as Error).message, lg_severity: 'E' })
   }
 }
 
