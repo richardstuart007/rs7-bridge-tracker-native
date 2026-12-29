@@ -25,6 +25,9 @@
 //    2026-12-30 — rs7-shared-native's components: the round buttons are MyTab pills, the
 //                 highlighted pair a MyListRow in HIGHLIGHT_COLOR
 //                 (PLAN_move-to-rs7-shared-native-components)
+//    2026-12-30 — the session, its rounds and results load from the SQLite snapshot
+//                 (useSnapshotQuery), with "Loading…" until they arrive
+//                 (PLAN_read-the-snapshot-from-the-db)
 //==============================================================================================
 
 import { Fragment } from 'react'
@@ -45,7 +48,8 @@ import { formatScoreValue, formatSessionDate } from '@/format'
 import { useLayout } from '@/layoutContext'
 import { useSnapshot } from '@/snapshotContext'
 import { TABLET_COLORS, TABLET_TEXT } from '@/tabletStyle'
-import { eventRounds, sessionResults } from '@/snapshotQueries'
+import { eventRounds, sessionBySeid, sessionResults } from '@/snapshotQueries'
+import { useSnapshotQuery } from '@/useSnapshotQuery'
 
 export default function SessionScreen() {
   const params = useLocalSearchParams<{ se_seid: string; pl_plid?: string }>()
@@ -54,8 +58,19 @@ export default function SessionScreen() {
 
   const se_seid = Number(params.se_seid)
   const pl_plid = params.pl_plid === undefined ? null : Number(params.pl_plid)
-  const session = snapshot?.sessionBySeid.get(se_seid)
-  if (snapshot === null || session === undefined) {
+  const sessionQuery = useSnapshotQuery(held => sessionBySeid(held, se_seid), [se_seid])
+  const roundsQuery = useSnapshotQuery(held => eventRounds(held, se_seid), [se_seid])
+  const resultsQuery = useSnapshotQuery(held => sessionResults(held, se_seid), [se_seid])
+
+  const session = sessionQuery.data
+  if (sessionQuery.loading) {
+    return (
+      <MyScreenScroll>
+        <InfoBox title='Loading…' />
+      </MyScreenScroll>
+    )
+  }
+  if (snapshot === null || session === null) {
     return (
       <MyScreenScroll>
         <InfoBox title='Session not found' lines={['This session is not in the downloaded results.']} />
@@ -69,7 +84,7 @@ export default function SessionScreen() {
     formatSessionDate(session.se_date),
     [club, session.se_tournament, session.se_score_type, summaryText].filter(Boolean).join(' · ')
   ]
-  const rounds = eventRounds(snapshot, se_seid)
+  const rounds = roundsQuery.data ?? []
   const showRounds = rounds.length > 1
   let roundNumber = 0
   const roundButtons = rounds.map(round => {
@@ -83,7 +98,9 @@ export default function SessionScreen() {
     }
     return button
   })
-  const results = sessionResults(snapshot, se_seid)
+  const results = resultsQuery.data ?? []
+  const isResultsLoading = resultsQuery.data === null
+  const showResults = !isResultsLoading
   const resultRows = results.map(row => {
     const highlighted = pl_plid !== null && (row.pl_plid1 === pl_plid || row.pl_plid2 === pl_plid)
     const resultRow = {
@@ -138,7 +155,8 @@ export default function SessionScreen() {
             </View>
           )}
         </Panel>
-        <SessionResultsTable rows={results} se_score_type={session.se_score_type} pl_plid={pl_plid} />
+        {isResultsLoading && <InfoBox title='Loading…' />}
+        {showResults && <SessionResultsTable rows={results} se_score_type={session.se_score_type} pl_plid={pl_plid} />}
       </MyScreenScroll>
     )
   }
@@ -162,6 +180,7 @@ export default function SessionScreen() {
         </View>
       )}
       <MyListBox heading={resultsHeading}>
+        {isResultsLoading && <MyListRow title='Loading…' detail='Reading the downloaded results.' />}
         {resultRows.map(row => (
           <MyListRow
             key={row.re_paid}

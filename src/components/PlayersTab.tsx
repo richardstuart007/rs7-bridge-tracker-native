@@ -22,6 +22,8 @@
 //                 (PLAN_performance-graphs steps 7d, 7e)
 //    2026-12-30 — rs7-shared-native's components; tablet "Members only" is a MyTab pill
 //                 (PLAN_move-to-rs7-shared-native-components)
+//    2026-12-30 — the list loads from the SQLite snapshot (useSnapshotQuery), "Loading…" until
+//                 it arrives (PLAN_read-the-snapshot-from-the-db)
 //==============================================================================================
 
 import { useEffect, useMemo, useState } from 'react'
@@ -47,6 +49,7 @@ import { useLayout } from '@/layoutContext'
 import { clubChoices, gradeChoices, rankChoices } from '@/lookupChoices'
 import { useMyPlayers } from '@/myPlayersContext'
 import { listPlayers, type PlayerListRow, type SnapshotIndex } from '@/snapshotQueries'
+import { useSnapshotQuery } from '@/useSnapshotQuery'
 
 type Props = {
   snapshot: SnapshotIndex
@@ -83,9 +86,9 @@ export default function PlayersTab(props: Props) {
   const ranks = useMemo(() => rankChoices(snapshot), [snapshot])
   const grades = useMemo(() => gradeChoices(snapshot), [snapshot])
   const clubs = useMemo(() => clubChoices(snapshot), [snapshot])
-  const players = useMemo(
-    () =>
-      listPlayers(snapshot, {
+  const playersQuery = useSnapshotQuery(
+    held =>
+      listPlayers(held, {
         pl_name: filter_pl_name,
         pl_player_nzb: filter_pl_player_nzb,
         pl_rank: filter_pl_rank,
@@ -96,9 +99,11 @@ export default function PlayersTab(props: Props) {
         a1_sessions_min: filter_a1_sessions_min,
         members_only: filter_members_only
       }),
-    [snapshot, filter_pl_name, filter_pl_player_nzb, filter_pl_rank, filter_pl_grade, filter_pl_club_nzb,
+    [filter_pl_name, filter_pl_player_nzb, filter_pl_rank, filter_pl_grade, filter_pl_club_nzb,
       filter_pl_rating_min, filter_pl_a_points_min, filter_a1_sessions_min, filter_members_only]
   )
+  const players = playersQuery.data ?? []
+  const isLoading = playersQuery.data === null
   const pager = usePager(players)
 
   //
@@ -117,7 +122,8 @@ export default function PlayersTab(props: Props) {
   ].filter(Boolean).length
   const membersOnlyValue = filter_members_only ? 'yes' : 'no'
   const heading = `Players · ${players.length} found`
-  const isEmpty = players.length === 0
+  const isEmpty = !isLoading && players.length === 0
+  const emptyMessage = isLoading ? 'Loading…' : 'No player matches the filters.'
   const showMore = players.length > shownCount
   const myPlidSet = new Set(myPlids)
   const shownRows = isTablet ? [] : players.slice(0, shownCount).map(row => playerListRow(row, myPlidSet))
@@ -184,7 +190,7 @@ export default function PlayersTab(props: Props) {
   if (isTablet) {
     return (
       <Panel heading='Players' note={foundText} right={clearLink}>
-        <DataTable columns={tableColumns} rows={tableRows} emptyMessage='No player matches the filters.' />
+        <DataTable columns={tableColumns} rows={tableRows} emptyMessage={emptyMessage} />
         <TablePager pager={pager} />
       </Panel>
     )
@@ -200,6 +206,7 @@ export default function PlayersTab(props: Props) {
         <MultiPicker label='Grade' choices={grades} selected={filter_pl_grade} onChange={setFilter_pl_grade} />
         <MultiPicker label='Club' choices={clubs} selected={filter_pl_club_nzb} onChange={setFilter_pl_club_nzb} />
       </FilterPanel>
+      {isLoading && <MyListRow title='Loading…' detail='Reading the downloaded results.' />}
       {isEmpty && <MyListRow title='No players' detail='No player matches the filters.' />}
       {shownRows.map(row => (
         <MyListRow key={row.pl_plid} title={row.title} detail={row.detail} onPress={() => openPlayer(row.pl_plid)} />

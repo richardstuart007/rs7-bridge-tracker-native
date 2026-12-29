@@ -27,6 +27,8 @@
 //    2026-12-29 — tablet table with paging (PLAN_performance-graphs step 7d)
 //    2026-12-30 — rs7-shared-native's components (My… names; MyButton for ActionButton)
 //                 (PLAN_move-to-rs7-shared-native-components)
+//    2026-12-30 — both rankings load from the SQLite snapshot (useSnapshotQuery), "Loading…"
+//                 until they arrive (PLAN_read-the-snapshot-from-the-db)
 //==============================================================================================
 
 import { useEffect, useMemo, useState } from 'react'
@@ -68,7 +70,13 @@ import { formatScoreValue } from '@/format'
 import { useLayout } from '@/layoutContext'
 import { clubChoices, gradeChoices } from '@/lookupChoices'
 import { useMyPlayers } from '@/myPlayersContext'
-import { rankPartners, rankPlayers, type RankPartnerRow, type RankPlayerRow, type SnapshotIndex } from '@/snapshotQueries'
+import { rankPartners, rankPlayers, type Ranking, type RankPartnerRow, type RankPlayerRow, type SnapshotIndex } from '@/snapshotQueries'
+import { useSnapshotQuery } from '@/useSnapshotQuery'
+
+//
+//  A ranking not yet loaded: no rows, no total
+//
+const NO_RANKING = { rows: [], group_total: null }
 
 type Props = {
   snapshot: SnapshotIndex
@@ -122,10 +130,10 @@ export default function RankingsTab(props: Props) {
   const isPlayers = tab === TAB_PLAYERS
   const isPartnerships = tab === TAB_PARTNERSHIPS
 
-  const playersRanking = useMemo(
-    () =>
+  const playersQuery = useSnapshotQuery(
+    held =>
       rankPlayers(
-        snapshot,
+        held,
         { group, period, score_type, sessions_min: playersMin },
         {
           pl_name: filter_pl_name,
@@ -135,13 +143,13 @@ export default function RankingsTab(props: Props) {
           myPlids: filter_my_players ? new Set(myPlids) : null
         }
       ),
-    [snapshot, group, period, score_type, playersMin, filter_pl_name, filter_pl_player_nzb, filter_pl_grade, filter_pl_club_nzb,
+    [group, period, score_type, playersMin, filter_pl_name, filter_pl_player_nzb, filter_pl_grade, filter_pl_club_nzb,
       filter_my_players, myPlids]
   )
-  const partnersRanking = useMemo(
-    () =>
+  const partnersQuery = useSnapshotQuery(
+    held =>
       rankPartners(
-        snapshot,
+        held,
         { group, period, score_type, sessions_min: partnersMin },
         {
           pl_name1: filter_pl_name1,
@@ -151,9 +159,11 @@ export default function RankingsTab(props: Props) {
           myPlids: filter_my_players_pairs ? new Set(myPlids) : null
         }
       ),
-    [snapshot, group, period, score_type, partnersMin, filter_pl_name1, filter_pl_player_nzb1, filter_pl_name2,
+    [group, period, score_type, partnersMin, filter_pl_name1, filter_pl_player_nzb1, filter_pl_name2,
       filter_pl_player_nzb2, filter_my_players_pairs, myPlids]
   )
+  const playersRanking: Ranking<RankPlayerRow> = playersQuery.data ?? NO_RANKING
+  const partnersRanking: Ranking<RankPartnerRow> = partnersQuery.data ?? NO_RANKING
   const playersPager = usePager(playersRanking.rows)
   const partnersPager = usePager(partnersRanking.rows)
 
@@ -177,7 +187,9 @@ export default function RankingsTab(props: Props) {
   const ranking = isPlayers ? playersRanking : partnersRanking
   const groupTotalText = ranking.group_total === null ? '' : ` (${ranking.group_total} total)`
   const heading = `${tab} · ${ranking.rows.length}${groupTotalText}`
-  const isEmpty = ranking.rows.length === 0
+  const isLoading = (isPlayers ? playersQuery.data : partnersQuery.data) === null
+  const isEmpty = !isLoading && ranking.rows.length === 0
+  const emptyMessage = isLoading ? 'Loading…' : 'Nothing matches these choices and filters.'
   const showMore = ranking.rows.length > shownCount
   const playerRows = isPlayers ? playersRanking.rows.slice(0, shownCount).map(row => rankPlayerListRow(row, score_type)) : []
   const partnerRows = isPartnerships ? partnersRanking.rows.slice(0, shownCount).map(row => rankPartnerListRow(row, score_type)) : []
@@ -269,7 +281,7 @@ export default function RankingsTab(props: Props) {
           <GroupChips label='Tournament Type' selected={group} onSelect={setGroup} />
           <PeriodChips selected={period} onSelect={setPeriod} />
         </View>
-        <DataTable columns={tableColumns} rows={tableRows} filtersFirst emptyMessage='Nothing matches these choices and filters.' />
+        <DataTable columns={tableColumns} rows={tableRows} filtersFirst emptyMessage={emptyMessage} />
         <TablePager pager={pager} />
       </Panel>
     )
@@ -304,6 +316,7 @@ export default function RankingsTab(props: Props) {
           />
         </FilterPanel>
       )}
+      {isLoading && <MyListRow title='Loading…' detail='Reading the downloaded results.' />}
       {isEmpty && <MyListRow title='None' detail='Nothing matches these choices and filters.' />}
       {playerRows.map(row => (
         <MyListRow key={row.key} title={row.title} detail={row.detail} onPress={() => openPlayer(row.pl_plid)} />

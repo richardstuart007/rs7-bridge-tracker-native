@@ -34,6 +34,10 @@
 //    2026-12-29 — phone History gets the Data / Graph switch (PLAN_build-the-performance-graphs)
 //    2026-12-30 — rs7-shared-native's components (My… names; MyButton for ActionButton)
 //                 (PLAN_move-to-rs7-shared-native-components)
+//    2026-12-30 — the player, recent form, History, Partners and Stats load from the SQLite
+//                 snapshot (useSnapshotQuery), each with "Loading…" until it arrives; Partners'
+//                 starting scoring type comes from the History loaded
+//                 (PLAN_read-the-snapshot-from-the-db)
 //==============================================================================================
 
 import { useState } from 'react'
@@ -71,7 +75,8 @@ import type { table_PlayerStats, table_Players } from '@/types'
 import { useSnapshot } from '@/snapshotContext'
 import { TABLET_COLORS, TABLET_TEXT } from '@/tabletStyle'
 import {
-  mostPlayedScoreType,
+  mostPlayedInHistory,
+  playerByPlid,
   playerHistory,
   playerPartners,
   playerStats,
@@ -79,6 +84,7 @@ import {
   type PartnerRow,
   type SnapshotIndex
 } from '@/snapshotQueries'
+import { useSnapshotQuery } from '@/useSnapshotQuery'
 
 const SECTION_HISTORY = 'History'
 const SECTION_PARTNERS = 'Partners'
@@ -126,8 +132,26 @@ export default function PlayerScreen() {
   const { isTablet } = useLayout()
 
   const pl_plid = Number(params.pl_plid)
-  const player = snapshot?.playerByPlid.get(pl_plid)
-  if (snapshot === null || player === undefined) {
+  const playerQuery = useSnapshotQuery(held => playerByPlid(held, pl_plid), [pl_plid])
+  const formQuery = useSnapshotQuery(held => recentForm(held, pl_plid), [pl_plid])
+  const historyQuery = useSnapshotQuery(held => playerHistory(held, pl_plid, null), [pl_plid])
+  const statsQuery = useSnapshotQuery(held => playerStats(held, pl_plid), [pl_plid])
+  //
+  //  Partners start on the most-played scoring type (mostPlayedScoreType's rule, over the
+  //  History already loaded); '' until History has arrived
+  //
+  const shownScoreType = partners_score_type ?? (historyQuery.data === null ? '' : mostPlayedInHistory(historyQuery.data))
+  const partnersQuery = useSnapshotQuery(held => partnersFor(held, pl_plid, shownScoreType), [pl_plid, shownScoreType])
+
+  const player = playerQuery.data
+  if (playerQuery.loading) {
+    return (
+      <MyScreenScroll>
+        <InfoBox title='Loading…' />
+      </MyScreenScroll>
+    )
+  }
+  if (snapshot === null || player === null) {
     return (
       <MyScreenScroll>
         <InfoBox title='Player not found' lines={['This player is not in the downloaded results.']} />
@@ -136,21 +160,32 @@ export default function PlayerScreen() {
   }
 
   const club = snapshot.clubByNzb.get(player.pl_club_nzb) ?? ''
+  const formRows = formQuery.data ?? []
   const summaryLines = [
     [club, player.pl_grade, player.pl_rank].filter(Boolean).join(' · '),
-    ...recentForm(snapshot, pl_plid).map(row => formatRecentForm(row.se_score_type, row.score_avg, row.recent_score_avg))
+    ...formRows.map(row => formatRecentForm(row.se_score_type, row.score_avg, row.recent_score_avg))
   ]
   const showHistory = section === SECTION_HISTORY
   const showPartners = section === SECTION_PARTNERS
   const showStats = section === SECTION_STATS
-  const historyRows = showHistory ? playerHistory(snapshot, pl_plid, null) : []
-  const shownScoreType = partners_score_type ?? mostPlayedScoreType(snapshot, pl_plid)
-  const allPartnerRows = showPartners && !isTablet ? partnerLines(snapshot, pl_plid, shownScoreType, partnersSort, partnersDescending) : []
+  const isHistoryLoading = historyQuery.data === null
+  const isPartnersLoading = partnersQuery.data === null
+  const isStatsLoading = statsQuery.data === null
+  const showHistoryLoading = showHistory && isHistoryLoading
+  const showHistoryRows = showHistory && !isHistoryLoading
+  const showPartnersLoading = showPartners && isPartnersLoading
+  const showPartnersRows = showPartners && !isPartnersLoading
+  const showStatsLoading = showStats && isStatsLoading
+  const showStatsRows = showStats && !isStatsLoading
+  const historyRows = historyQuery.data ?? []
+  const partnersRows = partnersQuery.data ?? []
+  const statsRows = statsQuery.data ?? []
+  const allPartnerRows = showPartners && !isTablet ? partnerLines(partnersRows, shownScoreType, partnersSort, partnersDescending) : []
   const partnerRows = allPartnerRows.slice(0, partnersShownCount)
   const showMorePartners = allPartnerRows.length > partnersShownCount
-  const noPartners = showPartners && allPartnerRows.length === 0
+  const noPartners = showPartnersRows && allPartnerRows.length === 0
   const noPartnersDetail = `No ${shownScoreType} sessions recorded.`
-  const statsLines = showStats && !isTablet ? playerStatsLines(snapshot, pl_plid, stats_score_type) : []
+  const statsLines = showStats && !isTablet ? playerStatsLines(statsRows, stats_score_type) : []
   const pointsText = pointsLine(player)
   const showPoints = showStats && pointsText !== ''
   const partnersHeading = `Partners · ${allPartnerRows.length}`
@@ -161,9 +196,9 @@ export default function PlayerScreen() {
   const nzbText = player.pl_player_nzb > 0 ? `NZ Bridge #${player.pl_player_nzb}` : ''
   const showNzb = nzbText !== ''
   const tabletSection = TABLET_SECTION_LABELS[section]
-  const tabletPartnerRows = isTablet && showPartners ? orderedPartners(snapshot, pl_plid, shownScoreType, partnersSort, partnersDescending) : []
-  const statsEmptyMessage = `No ${stats_score_type} sessions recorded.`
-  const statsTableRows = isTablet && showStats ? playerStatsTableRows(snapshot, pl_plid, stats_score_type) : []
+  const tabletPartnerRows = isTablet && showPartners ? orderedPartners(partnersRows, partnersSort, partnersDescending) : []
+  const statsEmptyMessage = isStatsLoading ? 'Loading…' : `No ${stats_score_type} sessions recorded.`
+  const statsTableRows = isTablet && showStats ? playerStatsTableRows(statsRows, stats_score_type) : []
   const summaryTexts = summaryLines.filter(Boolean).map((line, index) => (
     <Text key={index} style={styles.summaryText}>
       {line}
@@ -183,8 +218,10 @@ export default function PlayerScreen() {
         </Panel>
         <FoldBox title='Player summary'>{summaryTexts}</FoldBox>
         <SectionTabs choices={TABLET_SECTIONS} selected={tabletSection} onSelect={selectTabletSection} />
-        {showHistory && <HistoryWithGraph rows={historyRows} pl_plid={pl_plid} showPartner />}
-        {showPartners && (
+        {showHistoryLoading && <InfoBox title='Loading…' />}
+        {showHistoryRows && <HistoryWithGraph rows={historyRows} pl_plid={pl_plid} showPartner />}
+        {showPartnersLoading && <InfoBox title='Loading…' />}
+        {showPartnersRows && (
           <PartnersTable
             rows={tabletPartnerRows}
             pl_plid={pl_plid}
@@ -210,11 +247,13 @@ export default function PlayerScreen() {
     <MyScreenScroll gap={12}>
       <InfoBox title={player.pl_name} lines={summaryLines} right={<StarButton pl_plid={pl_plid} />} />
       <SectionTabs choices={SECTIONS} selected={section} onSelect={setSection} />
-      {showHistory && <HistoryWithGraph rows={historyRows} pl_plid={pl_plid} showPartner />}
+      {showHistoryLoading && <InfoBox title='Loading…' />}
+      {showHistoryRows && <HistoryWithGraph rows={historyRows} pl_plid={pl_plid} showPartner />}
       {showPartners && (
         <MyListBox heading={partnersHeading}>
           <ScoreTypeChips selected={shownScoreType} onSelect={changePartnersScoreType} />
           <SortChips choices={PARTNER_SORT_CHOICES} selected={partnersSort} descending={partnersDescending} onSelect={sortPartners} />
+          {showPartnersLoading && <MyListRow title='Loading…' detail='Reading the downloaded results.' />}
           {noPartners && <MyListRow title='No partners' detail={noPartnersDetail} />}
           {partnerRows.map(row => (
             <MyListRow key={row.pl_plid} title={row.title} detail={row.detail} onPress={() => openPartnership(pl_plid, row.pl_plid)} />
@@ -222,7 +261,8 @@ export default function PlayerScreen() {
           {showMorePartners && <MyButton onPress={() => setPartnersShownCount(partnersShownCount + HISTORY_PAGE_SIZE)}>Show more</MyButton>}
         </MyListBox>
       )}
-      {showStats && (
+      {showStatsLoading && <InfoBox title='Loading…' />}
+      {showStatsRows && (
         <StatsList lines={statsLines}>
           {showPoints && <MyListRow title='Points' detail={pointsText} />}
           <ScoreTypeChips selected={stats_score_type} onSelect={setStats_score_type} />
@@ -263,23 +303,34 @@ export default function PlayerScreen() {
 }
 
 //----------------------------------------------------------------------------------------------
-//  partnerLines — one row per partner for one scoring type: their name, then sessions
-//  together, average and the last date
+//  partnersFor — the player's partners for one scoring type (playerPartners)
 //  Params:  snapshot      — the held snapshot
 //           pl_plid       — the player
+//           se_score_type — the scoring type; '' while the starting one isn't known yet
+//  Returns: the partner rows, unsorted; [] for ''
+//----------------------------------------------------------------------------------------------
+async function partnersFor(snapshot: SnapshotIndex, pl_plid: number, se_score_type: string): Promise<PartnerRow[]> {
+  if (se_score_type === '') return []
+  const rows = await playerPartners(snapshot, pl_plid, se_score_type)
+  return rows
+}
+
+//----------------------------------------------------------------------------------------------
+//  partnerLines — one row per partner for one scoring type: their name, then sessions
+//  together, average and the last date
+//  Params:  partnersRows  — the partner rows (playerPartners)
 //           se_score_type — the scoring type
 //           sortBy        — the column sorted by (SORT_*)
 //           descending    — true for highest (or Z) first
 //  Returns: the rows in that order
 //----------------------------------------------------------------------------------------------
 function partnerLines(
-  snapshot: SnapshotIndex,
-  pl_plid: number,
+  partnersRows: PartnerRow[],
   se_score_type: string,
   sortBy: string,
   descending: boolean
 ): { pl_plid: number; title: string; detail: string }[] {
-  const ordered = orderedPartners(snapshot, pl_plid, se_score_type, sortBy, descending)
+  const ordered = orderedPartners(partnersRows, sortBy, descending)
   const rows = ordered.map(row => {
     const sessionsText = row.sessions === 1 ? '1 session' : `${row.sessions} sessions`
     const line = {
@@ -294,21 +345,13 @@ function partnerLines(
 
 //----------------------------------------------------------------------------------------------
 //  orderedPartners — the player's partners for one scoring type, in the order chosen
-//  Params:  snapshot      — the held snapshot
-//           pl_plid       — the player
-//           se_score_type — the scoring type
-//           sortBy        — the column sorted by (SORT_*)
-//           descending    — true for highest (or Z) first
-//  Returns: the partner rows in that order (phone list and tablet table alike)
+//  Params:  partnersRows — the partner rows (playerPartners)
+//           sortBy       — the column sorted by (SORT_*)
+//           descending   — true for highest (or Z) first
+//  Returns: the partner rows in that order, as a new list (phone list and tablet table alike)
 //----------------------------------------------------------------------------------------------
-function orderedPartners(
-  snapshot: SnapshotIndex,
-  pl_plid: number,
-  se_score_type: string,
-  sortBy: string,
-  descending: boolean
-): PartnerRow[] {
-  const ascending = playerPartners(snapshot, pl_plid, se_score_type).sort((a, b) => comparePartners(a, b, sortBy))
+function orderedPartners(partnersRows: PartnerRow[], sortBy: string, descending: boolean): PartnerRow[] {
+  const ascending = [...partnersRows].sort((a, b) => comparePartners(a, b, sortBy))
   const ordered = descending ? ascending.reverse() : ascending
   return ordered
 }
@@ -333,14 +376,13 @@ function comparePartners(a: PartnerRow, b: PartnerRow, sortBy: string): number {
 
 //----------------------------------------------------------------------------------------------
 //  playerStatsLines — the player's all-time ta1 rows for one scoring type, as StatsList lines
-//  Params:  snapshot      — the held snapshot
-//           pl_plid       — the player
+//  Params:  statsRows     — the player's ta1 rows (playerStats)
 //           a1_score_type — the scoring type chosen
 //  Returns: one line per group present, A, B, C then All: average (— with no sessions),
 //           'rank x of N' or 'Not enough sessions', sessions, and Consistency when shown
 //----------------------------------------------------------------------------------------------
-function playerStatsLines(snapshot: SnapshotIndex, pl_plid: number, a1_score_type: string): StatsLine[] {
-  const lines: StatsLine[] = allTimeGroupRows(snapshot, pl_plid, a1_score_type).map(row => {
+function playerStatsLines(statsRows: table_PlayerStats[], a1_score_type: string): StatsLine[] {
+  const lines: StatsLine[] = allTimeGroupRows(statsRows, a1_score_type).map(row => {
     const groupText = row.a1_group === STATS_GROUP_ALL ? 'All groups' : `Group ${row.a1_group}`
     const averageText = row.a1_sessions > 0 ? formatScoreValue(a1_score_type, row.a1_score_avg) : '—'
     const isRanked = row.a1_avg_rank !== null && row.a1_group_total !== null
@@ -360,13 +402,12 @@ function playerStatsLines(snapshot: SnapshotIndex, pl_plid: number, a1_score_typ
 //----------------------------------------------------------------------------------------------
 //  playerStatsTableRows — the player's all-time ta1 rows for one scoring type, as tablet table
 //  rows (web Player Stats table)
-//  Params:  snapshot      — the held snapshot
-//           pl_plid       — the player
+//  Params:  statsRows     — the player's ta1 rows (playerStats)
 //           a1_score_type — the scoring type chosen
 //  Returns: one row per group present, A, B, C then All
 //----------------------------------------------------------------------------------------------
-function playerStatsTableRows(snapshot: SnapshotIndex, pl_plid: number, a1_score_type: string): TableRow[] {
-  const rows: TableRow[] = allTimeGroupRows(snapshot, pl_plid, a1_score_type).map(row => {
+function playerStatsTableRows(statsRows: table_PlayerStats[], a1_score_type: string): TableRow[] {
+  const rows: TableRow[] = allTimeGroupRows(statsRows, a1_score_type).map(row => {
     const hasSessions = row.a1_sessions > 0
     const isRanked = row.a1_avg_rank !== null && row.a1_group_total !== null
     const rankText = isRanked ? `${row.a1_avg_rank} of ${row.a1_group_total}` : 'Not enough sessions'
@@ -390,13 +431,12 @@ function playerStatsTableRows(snapshot: SnapshotIndex, pl_plid: number, a1_score
 //----------------------------------------------------------------------------------------------
 //  allTimeGroupRows — the player's all-time ta1 rows for one scoring type, A, B, C then All
 //  (only the groups present), as the web's Stats tab
-//  Params:  snapshot      — the held snapshot
-//           pl_plid       — the player
+//  Params:  statsRows     — the player's ta1 rows (playerStats)
 //           a1_score_type — the scoring type chosen
 //  Returns: the rows in group order
 //----------------------------------------------------------------------------------------------
-function allTimeGroupRows(snapshot: SnapshotIndex, pl_plid: number, a1_score_type: string): table_PlayerStats[] {
-  const allTimeRows = playerStats(snapshot, pl_plid).filter(
+function allTimeGroupRows(statsRows: table_PlayerStats[], a1_score_type: string): table_PlayerStats[] {
+  const allTimeRows = statsRows.filter(
     row => row.a1_period === STATS_PERIOD_ALL && row.a1_score_type === a1_score_type
   )
   const groupOrder: string[] = [...TOURNAMENT_GROUPS, STATS_GROUP_ALL]

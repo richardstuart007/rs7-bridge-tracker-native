@@ -1,23 +1,27 @@
 //==============================================================================================
 //  1) DESCRIPTION
-//    snapshotQueries — the in-memory lookups over a loaded snapshot, and one plain function per
-//    thing a screen shows. The phone's equivalent of rs7-bridge-tracker's server queries, so the
-//    figures match the web.
+//    snapshotQueries — one function per thing a screen shows, each a SQL query on the attached
+//    snapshot file (rs7-shared-native's table functions). The phone's equivalent of
+//    rs7-bridge-tracker's server queries, so the figures match the web.
 //
 //    Exports:
-//      buildSnapshotIndex — builds the lookups once per loaded snapshot (SnapshotIndex)
+//      loadSnapshotIndex  — what is read once per snapshot (SnapshotIndex): texp_export, the
+//                           lookup tables, the player and session counts
+//      playerByPlid       — one player, or null
+//      sessionBySeid      — one session, or null
 //      searchPlayers      — players whose pl_name contains the typed text
 //      latestEvents       — the newest events (an event's rounds are one row)
 //      playerHistory      — a player's (or one pair's) sessions, newest first, with place
-//      filterHistory      — the History rows that pass the History filters
+//      filterHistory      — the History rows that pass the History filters (in memory)
 //      recentForm         — all-time and recent average per scoring type, for a player
 //      mostPlayedScoreType — the scoring type a player has played most (Partners' default)
-//      mostPlayedInHistory — the same over given History rows (partnership graph's default)
+//      mostPlayedInHistory — the same over given History rows (in memory; partnership graph)
 //      playerPartners     — one row per partner of a player, for one scoring type
 //      playerStats        — a player's ta1 rows
 //      listPlayers        — the Players list: every player passing its filters, A–Z
 //      rankPlayers        — Rankings, Players: ta1 rows for one group / period / scoring type
 //      rankPartners       — Rankings, Partnerships: the same from ta2
+//      rankChoice         — the Rank filter choice a pl_rank value belongs to
 //      findPaid           — the pa_paid of two players' partnership, or null
 //      pairStats          — a partnership's ta2 rows
 //      sessionResults     — a session's pairs with their place
@@ -25,14 +29,21 @@
 //      eventRounds        — every session of the event a session belongs to, in round order
 //
 //  2) NOTES
+//    The snapshot's tables are attached under SNAPSHOT_DB_ALIAS (snapshotStore); the app's own
+//    database has none of the same names, so each query names them as they are. Every query is
+//    asynchronous: screens load them with useSnapshotQuery. A failed query has been logged by
+//    the table function and gives no rows ([] / null).
 //    An event is the sessions with the same se_date, se_club_nzb and se_event_name; its rounds
 //    are in se_run_id order (web getEventRounds / getLatestEvents).
-//    Recent form and partners leave out summary sessions (se_is_summary true), as the web does;
+//    Recent form and partners leave out summary sessions (se_is_summary 1), as the web does;
 //    History includes them (the web's Player History shows them with a Summary badge). Places
 //    use RANK: tied scores share a place, a null score comes last (web
 //    /api/sessions/[id]/results).
 //    The Players list, Rankings and History filters copy the web's rules (rs7-bridge-tracker
-//    /api/admin/players, /api/rankings, ResultsHistory) — see PLAN_web-parity's Rules.
+//    /api/admin/players, /api/rankings, ResultsHistory) — see PLAN_web-parity's Rules. Text
+//    filters use LIKE, which ignores case for A–Z only (the JSON version ignored it for every
+//    letter); A–Z orders use COLLATE NOCASE.
+//    SQLite gives true / false as 1 / 0: sessionFromRow turns se_is_summary back into a boolean.
 //
 //  3) CHANGE HISTORY
 //    2026-12-24 — new (plan step 6)
@@ -43,7 +54,15 @@
 //                 numbers (PLAN_performance-graphs step 7c)
 //    2026-12-29 — mostPlayedInHistory, which mostPlayedScoreType now calls
 //                 (PLAN_build-the-performance-graphs)
+//    2026-12-30 — every query is SQL on the attached snapshot file and asynchronous, with the
+//                 same name, parameters and rows; buildSnapshotIndex replaced by
+//                 loadSnapshotIndex (only texp_export, the lookups and two counts are held);
+//                 playerByPlid and sessionBySeid new (PLAN_read-the-snapshot-from-the-db)
 //==============================================================================================
+
+import { table_count } from 'rs7-shared-native/table_count'
+import { table_fetch } from 'rs7-shared-native/table_fetch'
+import { table_query } from 'rs7-shared-native/table_query'
 
 import {
   FILTER_ALL,
@@ -58,27 +77,38 @@ import {
   STATS_PERIOD_ALL
 } from '@/constants'
 import type {
-  SnapshotData,
-  table_Partners,
+  SnapshotLookups,
+  table_Clubs,
+  table_EventTypes,
+  table_Export,
+  table_Grades,
   table_PartnerStats,
   table_Players,
   table_PlayerStats,
-  table_Results,
+  table_Ranks,
   table_Sessions
 } from '@/types'
 
+const CALLER = 'snapshotQueries'
+
+//
+//  The columns read into table_Players / table_Sessions / the stats types, in one place so
+//  every query selects the same ones
+//
+const PLAYER_COLUMNS = ['pl_plid', 'pl_name', 'pl_player_nzb', 'pl_rank', 'pl_grade', 'pl_rating', 'pl_a_points', 'pl_b_points', 'pl_c_points', 'pl_club_nzb']
+const SESSION_COLUMNS = ['se_seid', 'se_date', 'se_day_of_week', 'se_score_type', 'se_run_id', 'se_event_name', 'se_tournament', 'se_event_type', 'se_is_summary', 'se_club_nzb']
+const PLAYER_STATS_COLUMNS = ['a1_plid', 'a1_group', 'a1_period', 'a1_score_type', 'a1_sessions', 'a1_score_avg', 'a1_score_stddev', 'a1_avg_rank', 'a1_group_total', 'a1_pct_rank']
+const PARTNER_STATS_COLUMNS = ['a2_paid', 'a2_group', 'a2_period', 'a2_score_type', 'a2_sessions', 'a2_score_avg', 'a2_score_stddev', 'a2_avg_rank', 'a2_group_total']
+
+type SqlValue = string | number | null
+type Row = Record<string, any>
+
 export type SnapshotIndex = {
-  data: SnapshotData
-  playerByPlid: Map<number, table_Players>
-  sessionBySeid: Map<number, table_Sessions>
-  partnerByPaid: Map<number, table_Partners>
+  snapshot_id: number
+  data: SnapshotLookups
+  pl_count: number
+  se_count: number
   clubByNzb: Map<number, string>
-  paidsByPlid: Map<number, number[]>
-  resultsByPaid: Map<number, table_Results[]>
-  resultsBySeid: Map<number, table_Results[]>
-  playerStatsByPlid: Map<number, table_PlayerStats[]>
-  partnerStatsByPaid: Map<number, table_PartnerStats[]>
-  sessionsByEvent: Map<string, table_Sessions[]>
 }
 
 export type EventRow = {
@@ -229,68 +259,91 @@ export type SessionListRow = {
 }
 
 //----------------------------------------------------------------------------------
-//  buildSnapshotIndex — builds every lookup the screens use
-//  Params:  data — the loaded snapshot
-//  Returns: the data with its lookups
+//  loadSnapshotIndex — reads what is held in memory for one attached snapshot
+//  Params:  texp_export — the snapshot's export row (checked by snapshotStore)
+//  Returns: the SnapshotIndex, with a new snapshot_id so screens reload
 //----------------------------------------------------------------------------------
-export function buildSnapshotIndex(data: SnapshotData): SnapshotIndex {
-  const playerByPlid = new Map(data.tpl_players.map(row => [row.pl_plid, row]))
-  const sessionBySeid = new Map(data.tse_sessions.map(row => [row.se_seid, row]))
-  const partnerByPaid = new Map(data.tpa_partners.map(row => [row.pa_paid, row]))
-  const clubByNzb = new Map(data.tcl_clubs.map(row => [row.cl_club_nzb, row.cl_club]))
-  const paidsByPlid = new Map<number, number[]>()
-  for (const row of data.tpa_partners) {
-    pushTo(paidsByPlid, row.pa_plid1, row.pa_paid)
-    pushTo(paidsByPlid, row.pa_plid2, row.pa_paid)
-  }
-  const resultsByPaid = new Map<number, table_Results[]>()
-  const resultsBySeid = new Map<number, table_Results[]>()
-  for (const row of data.tre_results) {
-    pushTo(resultsByPaid, row.re_paid, row)
-    if (row.re_seid !== null) pushTo(resultsBySeid, row.re_seid, row)
-  }
-  const playerStatsByPlid = new Map<number, table_PlayerStats[]>()
-  for (const row of data.ta1_player_stats) pushTo(playerStatsByPlid, row.a1_plid, row)
-  const partnerStatsByPaid = new Map<number, table_PartnerStats[]>()
-  for (const row of data.ta2_partner_stats) pushTo(partnerStatsByPaid, row.a2_paid, row)
-  const sessionsByEvent = new Map<string, table_Sessions[]>()
-  for (const row of data.tse_sessions) pushTo(sessionsByEvent, eventKey(row), row)
-  for (const rounds of sessionsByEvent.values()) rounds.sort((a, b) => a.se_run_id - b.se_run_id)
-
+export async function loadSnapshotIndex(texp_export: table_Export): Promise<SnapshotIndex> {
+  const clubs = await table_fetch({ caller: CALLER, table: 'tcl_clubs' })
+  const grades = await table_fetch({ caller: CALLER, table: 'tgr_grades' })
+  const ranks = await table_fetch({ caller: CALLER, table: 'trk_ranks' })
+  const eventTypes = await table_fetch({ caller: CALLER, table: 'tet_event_types' })
+  const playerCount = await table_count({ caller: CALLER, table: 'tpl_players' })
+  const sessionCount = await table_count({ caller: CALLER, table: 'tse_sessions' })
+  const tcl_clubs = clubs.data as table_Clubs[]
   const index: SnapshotIndex = {
-    data,
-    playerByPlid,
-    sessionBySeid,
-    partnerByPaid,
-    clubByNzb,
-    paidsByPlid,
-    resultsByPaid,
-    resultsBySeid,
-    playerStatsByPlid,
-    partnerStatsByPaid,
-    sessionsByEvent
+    snapshot_id: Date.now(),
+    data: {
+      texp_export,
+      tcl_clubs,
+      tgr_grades: grades.data as table_Grades[],
+      trk_ranks: ranks.data as table_Ranks[],
+      tet_event_types: eventTypes.data as table_EventTypes[]
+    },
+    pl_count: playerCount.ok ? playerCount.data : 0,
+    se_count: sessionCount.ok ? sessionCount.data : 0,
+    clubByNzb: new Map(tcl_clubs.map(row => [row.cl_club_nzb, row.cl_club]))
   }
   return index
 }
 
 //----------------------------------------------------------------------------------
-//  searchPlayers — players whose name contains the typed text (any case); names starting
+//  playerByPlid — one player
+//  Params:  index   — the snapshot (not read: there for the same call shape as the others)
+//           pl_plid — the player
+//  Returns: the tpl_players row, or null when it isn't in the snapshot
+//----------------------------------------------------------------------------------
+export async function playerByPlid(index: SnapshotIndex, pl_plid: number): Promise<table_Players | null> {
+  const fetched = await table_fetch({
+    caller: CALLER,
+    table: 'tpl_players',
+    columns: PLAYER_COLUMNS,
+    whereColumnValuePairs: [{ column: 'pl_plid', value: pl_plid }],
+    limit: 1
+  })
+  const row = fetched.data[0]
+  const player = row === undefined ? null : playerFromRow(row, '')
+  return player
+}
+
+//----------------------------------------------------------------------------------
+//  sessionBySeid — one session
+//  Params:  index   — the snapshot (not read: there for the same call shape as the others)
+//           se_seid — the session
+//  Returns: the tse_sessions row, or null when it isn't in the snapshot
+//----------------------------------------------------------------------------------
+export async function sessionBySeid(index: SnapshotIndex, se_seid: number): Promise<table_Sessions | null> {
+  const fetched = await table_fetch({
+    caller: CALLER,
+    table: 'tse_sessions',
+    columns: SESSION_COLUMNS,
+    whereColumnValuePairs: [{ column: 'se_seid', value: se_seid }],
+    limit: 1
+  })
+  const row = fetched.data[0]
+  const session = row === undefined ? null : sessionFromRow(row)
+  return session
+}
+
+//----------------------------------------------------------------------------------
+//  searchPlayers — players whose name contains the typed text (A–Z any case); names starting
 //  with it come first, then A–Z
 //  Params:  index — the snapshot
 //           text  — what was typed
 //  Returns: up to PLAYER_SEARCH_MAX_RESULTS players; [] below PLAYER_SEARCH_MIN_CHARS letters
 //----------------------------------------------------------------------------------
-export function searchPlayers(index: SnapshotIndex, text: string): table_Players[] {
-  const typed = text.trim().toLowerCase()
+export async function searchPlayers(index: SnapshotIndex, text: string): Promise<table_Players[]> {
+  const typed = text.trim()
   if (typed.length < PLAYER_SEARCH_MIN_CHARS) return []
-  const matches = index.data.tpl_players.filter(row => row.pl_name.toLowerCase().includes(typed))
-  matches.sort((a, b) => {
-    const aStarts = a.pl_name.toLowerCase().startsWith(typed) ? 0 : 1
-    const bStarts = b.pl_name.toLowerCase().startsWith(typed) ? 0 : 1
-    const order = aStarts - bStarts || a.pl_name.localeCompare(b.pl_name)
-    return order
+  const fetched = await table_query({
+    caller: CALLER,
+    table: 'tpl_players',
+    query:
+      `SELECT ${PLAYER_COLUMNS.join(', ')} FROM tpl_players WHERE pl_name LIKE $1 ESCAPE '\\' ` +
+      `ORDER BY CASE WHEN pl_name LIKE $2 ESCAPE '\\' THEN 0 ELSE 1 END, pl_name COLLATE NOCASE LIMIT $3`,
+    params: [containsPattern(typed), likeEscape(typed) + '%', PLAYER_SEARCH_MAX_RESULTS]
   })
-  const players = matches.slice(0, PLAYER_SEARCH_MAX_RESULTS)
+  const players = fetched.data.map(row => playerFromRow(row, ''))
   return players
 }
 
@@ -301,23 +354,43 @@ export function searchPlayers(index: SnapshotIndex, text: string): table_Players
 //           limit — how many events
 //  Returns: newest first (se_date, then the event's highest se_run_id)
 //----------------------------------------------------------------------------------
-export function latestEvents(index: SnapshotIndex, limit: number): EventRow[] {
-  const events = [...index.sessionsByEvent.values()].map(rounds => {
-    const first = rounds.find(row => row.se_is_summary === true) ?? rounds[0]
-    const lastRunId = rounds[rounds.length - 1].se_run_id
-    const event = {
-      se_seid: first.se_seid,
-      se_date: first.se_date,
-      se_event_name: first.se_event_name,
-      se_score_type: first.se_score_type,
-      cl_club: index.clubByNzb.get(first.se_club_nzb) ?? '',
-      rounds: rounds.filter(row => row.se_is_summary !== true).length,
-      lastRunId
-    }
-    return event
+export async function latestEvents(index: SnapshotIndex, limit: number): Promise<EventRow[]> {
+  //
+  //  ev: one row per event (self-join, so its columns are renamed ev_*); picked: each event's
+  //  sessions, its summary first, then by se_run_id
+  //
+  const fetched = await table_query({
+    caller: CALLER,
+    table: 'tse_sessions',
+    query: `
+      WITH ev AS (
+        SELECT se_date AS ev_date, se_club_nzb AS ev_club_nzb, se_event_name AS ev_event_name,
+               MAX(se_run_id) AS last_run_id,
+               SUM(CASE WHEN se_is_summary = 1 THEN 0 ELSE 1 END) AS rounds
+        FROM tse_sessions
+        GROUP BY se_date, se_club_nzb, se_event_name
+        ORDER BY se_date DESC, last_run_id DESC
+        LIMIT $1
+      ),
+      picked AS (
+        SELECT se_seid, se_date, se_event_name, se_score_type, se_club_nzb, rounds, last_run_id,
+               ROW_NUMBER() OVER (PARTITION BY ev_date, ev_club_nzb, ev_event_name
+                                  ORDER BY CASE WHEN se_is_summary = 1 THEN 0 ELSE 1 END, se_run_id) AS pick
+        FROM ev JOIN tse_sessions ON se_date = ev_date AND se_club_nzb = ev_club_nzb AND se_event_name IS ev_event_name
+      )
+      SELECT se_seid, se_date, se_event_name, se_score_type, se_club_nzb, rounds
+      FROM picked WHERE pick = 1
+      ORDER BY se_date DESC, last_run_id DESC`,
+    params: [limit]
   })
-  events.sort((a, b) => b.se_date.localeCompare(a.se_date) || b.lastRunId - a.lastRunId)
-  const rows: EventRow[] = events.slice(0, limit).map(({ lastRunId, ...event }) => event)
+  const rows: EventRow[] = fetched.data.map(row => ({
+    se_seid: row.se_seid,
+    se_date: row.se_date,
+    se_event_name: row.se_event_name,
+    se_score_type: row.se_score_type,
+    cl_club: index.clubByNzb.get(row.se_club_nzb) ?? '',
+    rounds: row.rounds
+  }))
   return rows
 }
 
@@ -329,34 +402,56 @@ export function latestEvents(index: SnapshotIndex, limit: number): EventRow[] {
 //  Returns: one row per session played, summaries included, newest first, each with the
 //           pair's place among the session's pairs
 //----------------------------------------------------------------------------------
-export function playerHistory(index: SnapshotIndex, pl_plid: number, pl_plid_partner: number | null): HistoryRow[] {
-  const rows: HistoryRow[] = []
-  for (const pa_paid of index.paidsByPlid.get(pl_plid) ?? []) {
-    const partnerPlid = otherPlid(index.partnerByPaid.get(pa_paid), pl_plid)
-    if (pl_plid_partner !== null && partnerPlid !== pl_plid_partner) continue
-    const partner = partnerPlid === null ? null : (index.playerByPlid.get(partnerPlid) ?? null)
-    for (const result of index.resultsByPaid.get(pa_paid) ?? []) {
-      const session = result.re_seid === null ? undefined : index.sessionBySeid.get(result.re_seid)
-      if (session === undefined) continue
-      const sessionPairs = index.resultsBySeid.get(session.se_seid) ?? []
-      const places = rankPlaces(sessionPairs)
-      rows.push({
-        session,
-        re_paid: pa_paid,
-        re_score_value: result.re_score_value,
-        partner,
-        cl_club: index.clubByNzb.get(session.se_club_nzb) ?? '',
-        place: places.get(pa_paid) ?? null,
-        pairs: sessionPairs.length
-      })
+export async function playerHistory(index: SnapshotIndex, pl_plid: number, pl_plid_partner: number | null): Promise<HistoryRow[]> {
+  //
+  //  my_pairs: the player's partnerships (and the partner in each); ranked: every result of
+  //  the sessions they played, with its place and the session's number of pairs
+  //
+  const fetched = await table_query({
+    caller: CALLER,
+    table: 'tre_results',
+    query: `
+      WITH my_pairs AS (
+        SELECT pa_paid, partner_plid FROM (
+          SELECT pa_paid, CASE WHEN pa_plid1 = $1 THEN pa_plid2 ELSE pa_plid1 END AS partner_plid
+          FROM tpa_partners WHERE pa_plid1 = $1 OR pa_plid2 = $1
+        )
+        WHERE $2 IS NULL OR partner_plid = $2
+      ),
+      ranked AS (
+        SELECT re_seid, re_paid, re_score_value,
+               RANK() OVER (PARTITION BY re_seid ORDER BY re_score_value DESC NULLS LAST) AS place,
+               COUNT(*) OVER (PARTITION BY re_seid) AS pairs
+        FROM tre_results
+        WHERE re_seid IN (SELECT re_seid FROM tre_results WHERE re_paid IN (SELECT pa_paid FROM my_pairs))
+      )
+      SELECT ${SESSION_COLUMNS.join(', ')}, re_paid, re_score_value, place, pairs, ${PLAYER_COLUMNS.join(', ')}
+      FROM ranked
+      JOIN my_pairs ON pa_paid = re_paid
+      JOIN tse_sessions ON se_seid = re_seid
+      LEFT JOIN tpl_players ON pl_plid = partner_plid
+      ORDER BY se_date DESC, se_run_id DESC`,
+    params: [pl_plid, pl_plid_partner]
+  })
+  const rows: HistoryRow[] = fetched.data.map(row => {
+    const session = sessionFromRow(row)
+    const historyRow: HistoryRow = {
+      session,
+      re_paid: row.re_paid,
+      re_score_value: row.re_score_value,
+      partner: row.pl_plid === null ? null : playerFromRow(row, ''),
+      cl_club: index.clubByNzb.get(session.se_club_nzb) ?? '',
+      place: row.place,
+      pairs: row.pairs
     }
-  }
-  rows.sort(newestFirst)
+    return historyRow
+  })
   return rows
 }
 
 //----------------------------------------------------------------------------------
-//  filterHistory — the History rows passing every History filter (web ResultsHistory)
+//  filterHistory — the History rows passing every History filter (web ResultsHistory); in
+//  memory, over rows already loaded
 //  Params:  rows    — the rows (playerHistory)
 //           filters — the filter values; empty / FILTER_ALL means that filter is off
 //  Returns: the rows that pass, in the same order
@@ -393,11 +488,12 @@ export function filterHistory(rows: HistoryRow[], filters: HistoryFilters): Hist
 //           pl_plid — the player
 //  Returns: one row per scoring type played, in SCORING_TYPES order
 //----------------------------------------------------------------------------------
-export function recentForm(index: SnapshotIndex, pl_plid: number): RecentFormRow[] {
+export async function recentForm(index: SnapshotIndex, pl_plid: number): Promise<RecentFormRow[]> {
   //
   //  Summary sessions are left out, as the web's recent form does
   //
-  const history = playerHistory(index, pl_plid, null).filter(row => row.session.se_is_summary !== true)
+  const allRows = await playerHistory(index, pl_plid, null)
+  const history = allRows.filter(row => row.session.se_is_summary !== true)
   const rows: RecentFormRow[] = []
   for (const se_score_type of SCORING_TYPES) {
     const scores = history
@@ -420,8 +516,9 @@ export function recentForm(index: SnapshotIndex, pl_plid: number): RecentFormRow
 //           pl_plid — the player
 //  Returns: the scoring type; ties go to the first in SCORING_TYPES; MP when none played
 //----------------------------------------------------------------------------------
-export function mostPlayedScoreType(index: SnapshotIndex, pl_plid: number): string {
-  const best = mostPlayedInHistory(playerHistory(index, pl_plid, null))
+export async function mostPlayedScoreType(index: SnapshotIndex, pl_plid: number): Promise<string> {
+  const history = await playerHistory(index, pl_plid, null)
+  const best = mostPlayedInHistory(history)
   return best
 }
 
@@ -453,93 +550,126 @@ export function mostPlayedInHistory(rows: HistoryRow[]): string {
 //  Returns: the rows, unsorted (the screen sorts them); summaries left out; a null score
 //           counts as 0 in the average, as on the web
 //----------------------------------------------------------------------------------
-export function playerPartners(index: SnapshotIndex, pl_plid: number, se_score_type: string): PartnerRow[] {
-  const rows: PartnerRow[] = []
-  for (const pa_paid of index.paidsByPlid.get(pl_plid) ?? []) {
-    const partnerPlid = otherPlid(index.partnerByPaid.get(pa_paid), pl_plid)
-    const partner = partnerPlid === null ? undefined : index.playerByPlid.get(partnerPlid)
-    if (partner === undefined) continue
-    let sessions = 0
-    let total = 0
-    let last_se_date = ''
-    for (const result of index.resultsByPaid.get(pa_paid) ?? []) {
-      const session = result.re_seid === null ? undefined : index.sessionBySeid.get(result.re_seid)
-      if (session === undefined || session.se_is_summary === true || session.se_score_type !== se_score_type) continue
-      sessions += 1
-      total += result.re_score_value ?? 0
-      if (session.se_date > last_se_date) last_se_date = session.se_date
-    }
-    if (sessions === 0) continue
-    rows.push({ partner, pa_paid, sessions, score_avg: total / sessions, last_se_date })
-  }
+export async function playerPartners(index: SnapshotIndex, pl_plid: number, se_score_type: string): Promise<PartnerRow[]> {
+  const fetched = await table_query({
+    caller: CALLER,
+    table: 'tre_results',
+    query: `
+      WITH my_pairs AS (
+        SELECT pa_paid, CASE WHEN pa_plid1 = $1 THEN pa_plid2 ELSE pa_plid1 END AS partner_plid
+        FROM tpa_partners WHERE pa_plid1 = $1 OR pa_plid2 = $1
+      )
+      SELECT pa_paid, ${PLAYER_COLUMNS.join(', ')}, COUNT(*) AS sessions,
+             AVG(COALESCE(re_score_value, 0)) AS score_avg, MAX(se_date) AS last_se_date
+      FROM my_pairs
+      JOIN tre_results ON re_paid = pa_paid
+      JOIN tse_sessions ON se_seid = re_seid
+      JOIN tpl_players ON pl_plid = partner_plid
+      WHERE se_is_summary IS NOT 1 AND se_score_type = $2
+      GROUP BY pa_paid`,
+    params: [pl_plid, se_score_type]
+  })
+  const rows: PartnerRow[] = fetched.data.map(row => ({
+    partner: playerFromRow(row, ''),
+    pa_paid: row.pa_paid,
+    sessions: row.sessions,
+    score_avg: row.score_avg,
+    last_se_date: row.last_se_date
+  }))
   return rows
 }
 
 //----------------------------------------------------------------------------------
 //  playerStats — a player's precomputed stats (ta1)
-//  Params:  index   — the snapshot
+//  Params:  index   — the snapshot (not read: there for the same call shape as the others)
 //           pl_plid — the player
 //  Returns: the rows by scoring type, period (all first) and group
 //----------------------------------------------------------------------------------
-export function playerStats(index: SnapshotIndex, pl_plid: number): table_PlayerStats[] {
-  const rows = [...(index.playerStatsByPlid.get(pl_plid) ?? [])]
+export async function playerStats(index: SnapshotIndex, pl_plid: number): Promise<table_PlayerStats[]> {
+  const fetched = await table_fetch({
+    caller: CALLER,
+    table: 'ta1_player_stats',
+    columns: PLAYER_STATS_COLUMNS,
+    whereColumnValuePairs: [{ column: 'a1_plid', value: pl_plid }]
+  })
+  const rows = fetched.data as table_PlayerStats[]
   rows.sort((a, b) => statsOrder(a.a1_score_type, a.a1_period, a.a1_group, b.a1_score_type, b.a1_period, b.a1_group))
   return rows
 }
 
 //----------------------------------------------------------------------------------
 //  findPaid — the partnership of two players
-//  Params:  index   — the snapshot
+//  Params:  index   — the snapshot (not read: there for the same call shape as the others)
 //           pl_plid1, pl_plid2 — the two players, either order
 //  Returns: its pa_paid, or null when they have no partnership
 //----------------------------------------------------------------------------------
-export function findPaid(index: SnapshotIndex, pl_plid1: number, pl_plid2: number): number | null {
-  const pa_paid =
-    (index.paidsByPlid.get(pl_plid1) ?? []).find(paid => otherPlid(index.partnerByPaid.get(paid), pl_plid1) === pl_plid2) ??
-    null
+export async function findPaid(index: SnapshotIndex, pl_plid1: number, pl_plid2: number): Promise<number | null> {
+  const fetched = await table_query({
+    caller: CALLER,
+    table: 'tpa_partners',
+    query: 'SELECT pa_paid FROM tpa_partners WHERE (pa_plid1 = $1 AND pa_plid2 = $2) OR (pa_plid1 = $2 AND pa_plid2 = $1) LIMIT 1',
+    params: [pl_plid1, pl_plid2]
+  })
+  const pa_paid: number | null = fetched.data[0]?.pa_paid ?? null
   return pa_paid
 }
 
 //----------------------------------------------------------------------------------
 //  pairStats — a partnership's precomputed stats (ta2)
-//  Params:  index   — the snapshot
+//  Params:  index   — the snapshot (not read: there for the same call shape as the others)
 //           pa_paid — the partnership
 //  Returns: the rows by scoring type, period (all first) and group
 //----------------------------------------------------------------------------------
-export function pairStats(index: SnapshotIndex, pa_paid: number): table_PartnerStats[] {
-  const rows = [...(index.partnerStatsByPaid.get(pa_paid) ?? [])]
+export async function pairStats(index: SnapshotIndex, pa_paid: number): Promise<table_PartnerStats[]> {
+  const fetched = await table_fetch({
+    caller: CALLER,
+    table: 'ta2_partner_stats',
+    columns: PARTNER_STATS_COLUMNS,
+    whereColumnValuePairs: [{ column: 'a2_paid', value: pa_paid }]
+  })
+  const rows = fetched.data as table_PartnerStats[]
   rows.sort((a, b) => statsOrder(a.a2_score_type, a.a2_period, a.a2_group, b.a2_score_type, b.a2_period, b.a2_group))
   return rows
 }
 
 //----------------------------------------------------------------------------------
 //  sessionResults — a session's pairs, best score first, with their place
-//  Params:  index   — the snapshot
+//  Params:  index   — the snapshot (not read: there for the same call shape as the others)
 //           se_seid — the session
 //  Returns: one row per pair; tied scores share a place, a null score comes last
 //----------------------------------------------------------------------------------
-export function sessionResults(index: SnapshotIndex, se_seid: number): SessionResultRow[] {
-  const results = [...(index.resultsBySeid.get(se_seid) ?? [])]
-  results.sort(bestScoreFirst)
-  const places = rankPlaces(results)
-  const rows = results.map(result => {
-    const place = places.get(result.re_paid) ?? 0
-    const pair = index.partnerByPaid.get(result.re_paid)
-    const pl_plid1 = pair?.pa_plid1 ?? 0
-    const pl_plid2 = pair?.pa_plid2 ?? 0
-    const row: SessionResultRow = {
-      re_paid: result.re_paid,
-      re_score_value: result.re_score_value,
-      place,
-      pl_plid1,
-      pl_name1: index.playerByPlid.get(pl_plid1)?.pl_name ?? '',
-      pl_plid2,
-      pl_name2: index.playerByPlid.get(pl_plid2)?.pl_name ?? '',
-      pl_player_nzb1: index.playerByPlid.get(pl_plid1)?.pl_player_nzb ?? 0,
-      pl_player_nzb2: index.playerByPlid.get(pl_plid2)?.pl_player_nzb ?? 0
-    }
-    return row
+export async function sessionResults(index: SnapshotIndex, se_seid: number): Promise<SessionResultRow[]> {
+  //
+  //  tpl_players appears twice (one per player of the pair), so its columns are named p1. / p2.
+  //
+  const fetched = await table_query({
+    caller: CALLER,
+    table: 'tre_results',
+    query: `
+      SELECT re_paid, re_score_value,
+             RANK() OVER (ORDER BY re_score_value DESC NULLS LAST) AS place,
+             pa_plid1, pa_plid2,
+             p1.pl_name AS pl_name1, p2.pl_name AS pl_name2,
+             p1.pl_player_nzb AS pl_player_nzb1, p2.pl_player_nzb AS pl_player_nzb2
+      FROM tre_results
+      LEFT JOIN tpa_partners ON pa_paid = re_paid
+      LEFT JOIN tpl_players p1 ON p1.pl_plid = pa_plid1
+      LEFT JOIN tpl_players p2 ON p2.pl_plid = pa_plid2
+      WHERE re_seid = $1
+      ORDER BY place, re_reid`,
+    params: [se_seid]
   })
+  const rows: SessionResultRow[] = fetched.data.map(row => ({
+    re_paid: row.re_paid,
+    re_score_value: row.re_score_value,
+    place: row.place,
+    pl_plid1: row.pa_plid1 ?? 0,
+    pl_name1: row.pl_name1 ?? '',
+    pl_plid2: row.pa_plid2 ?? 0,
+    pl_name2: row.pl_name2 ?? '',
+    pl_player_nzb1: row.pl_player_nzb1 ?? 0,
+    pl_player_nzb2: row.pl_player_nzb2 ?? 0
+  }))
   return rows
 }
 
@@ -551,28 +681,37 @@ export function sessionResults(index: SnapshotIndex, se_seid: number): SessionRe
 //                     HISTORY_SESSIONS_ONLY (both or neither = no filter)
 //  Returns: the rows, newest first (se_date, then se_run_id)
 //----------------------------------------------------------------------------------
-export function listSessions(index: SnapshotIndex, filters: SessionListFilters): SessionListRow[] {
-  const eventText = filters.se_event_name.trim().toLowerCase()
+export async function listSessions(index: SnapshotIndex, filters: SessionListFilters): Promise<SessionListRow[]> {
+  const params: SqlValue[] = []
+  const conditions: string[] = []
+  const eventText = filters.se_event_name.trim()
   const dateFrom = filters.se_date_from.trim()
   const summaryOnly = filters.se_is_summary.size === 1 && filters.se_is_summary.has(HISTORY_SUMMARY_ONLY)
   const sessionsOnly = filters.se_is_summary.size === 1 && !filters.se_is_summary.has(HISTORY_SUMMARY_ONLY)
-  const rows: SessionListRow[] = []
-  for (const session of index.data.tse_sessions) {
-    //
-    //  The tournament group is the last letter of se_tournament (web: RIGHT(se_tournament, 1))
-    //
-    const group = (session.se_tournament ?? '').slice(-1).toUpperCase()
-    if (dateFrom !== '' && session.se_date.slice(0, 10) < dateFrom) continue
-    if (filters.se_day_of_week.size > 0 && !filters.se_day_of_week.has(session.se_day_of_week)) continue
-    if (filters.se_tournament.size > 0 && !filters.se_tournament.has(group)) continue
-    if (filters.se_score_type.size > 0 && !filters.se_score_type.has(session.se_score_type)) continue
-    if (summaryOnly && session.se_is_summary !== true) continue
-    if (sessionsOnly && session.se_is_summary === true) continue
-    if (filters.se_club_nzb.size > 0 && !filters.se_club_nzb.has(String(session.se_club_nzb))) continue
-    if (eventText !== '' && !(session.se_event_name ?? '').toLowerCase().includes(eventText)) continue
-    rows.push({ session, cl_club: index.clubByNzb.get(session.se_club_nzb) ?? '' })
+  if (dateFrom !== '') conditions.push(`SUBSTR(se_date, 1, 10) >= ${addParam(params, dateFrom)}`)
+  if (filters.se_day_of_week.size > 0) conditions.push(`se_day_of_week IN ${addList(params, [...filters.se_day_of_week])}`)
+  //
+  //  The tournament group is the last letter of se_tournament (web: RIGHT(se_tournament, 1))
+  //
+  if (filters.se_tournament.size > 0) {
+    conditions.push(`UPPER(SUBSTR(COALESCE(se_tournament, ''), -1)) IN ${addList(params, [...filters.se_tournament])}`)
   }
-  rows.sort((a, b) => b.session.se_date.localeCompare(a.session.se_date) || b.session.se_run_id - a.session.se_run_id)
+  if (filters.se_score_type.size > 0) conditions.push(`se_score_type IN ${addList(params, [...filters.se_score_type])}`)
+  if (summaryOnly) conditions.push('se_is_summary = 1')
+  if (sessionsOnly) conditions.push('se_is_summary IS NOT 1')
+  if (filters.se_club_nzb.size > 0) conditions.push(`se_club_nzb IN ${addList(params, [...filters.se_club_nzb].map(Number))}`)
+  if (eventText !== '') conditions.push(`se_event_name LIKE ${addParam(params, containsPattern(eventText))} ESCAPE '\\'`)
+  const fetched = await table_query({
+    caller: CALLER,
+    table: 'tse_sessions',
+    query: `SELECT ${SESSION_COLUMNS.join(', ')} FROM tse_sessions ${whereClause(conditions)} ORDER BY se_date DESC, se_run_id DESC`,
+    params
+  })
+  const rows: SessionListRow[] = fetched.data.map(row => {
+    const session = sessionFromRow(row)
+    const listRow = { session, cl_club: index.clubByNzb.get(session.se_club_nzb) ?? '' }
+    return listRow
+  })
   return rows
 }
 
@@ -583,36 +722,51 @@ export function listSessions(index: SnapshotIndex, filters: SessionListFilters):
 //           filters — the Players filters
 //  Returns: the rows, by pl_name A–Z
 //----------------------------------------------------------------------------------
-export function listPlayers(index: SnapshotIndex, filters: PlayerListFilters): PlayerListRow[] {
-  const nameText = filters.pl_name.trim().toLowerCase()
+export async function listPlayers(index: SnapshotIndex, filters: PlayerListFilters): Promise<PlayerListRow[]> {
+  //
+  //  Web: SUM(a1_sessions) and the MP a1_score_avg over the all-groups, all-time rows
+  //
+  const params: SqlValue[] = ['MP', STATS_GROUP_ALL, STATS_PERIOD_ALL]
+  const conditions: string[] = []
+  const nameText = filters.pl_name.trim()
   const nzbText = filters.pl_player_nzb.trim()
   const ratingMin = numberOrNull(filters.pl_rating_min)
   const aPointsMin = numberOrNull(filters.pl_a_points_min)
   const sessionsMin = numberOrNull(filters.a1_sessions_min)
-  const rows: PlayerListRow[] = []
-  for (const player of index.data.tpl_players) {
-    if (nameText !== '' && !player.pl_name.toLowerCase().includes(nameText)) continue
-    if (nzbText !== '' && !String(player.pl_player_nzb).includes(nzbText)) continue
-    if (filters.members_only && !(player.pl_player_nzb > 0)) continue
-    if (filters.pl_rank.size > 0 && !filters.pl_rank.has(rankChoice(player.pl_rank))) continue
-    if (filters.pl_grade.size > 0 && !filters.pl_grade.has(player.pl_grade)) continue
-    if (filters.pl_club_nzb.size > 0 && !filters.pl_club_nzb.has(String(player.pl_club_nzb))) continue
-    if (ratingMin !== null && !(player.pl_rating >= ratingMin)) continue
-    if (aPointsMin !== null && !(player.pl_a_points >= aPointsMin)) continue
-    //
-    //  Web: SUM(a1_sessions) and the MP a1_score_avg over the all-groups, all-time rows
-    //
-    let a1_sessions = 0
-    let a1_avg_pct = 0
-    for (const stats of index.playerStatsByPlid.get(player.pl_plid) ?? []) {
-      if (stats.a1_group !== STATS_GROUP_ALL || stats.a1_period !== STATS_PERIOD_ALL) continue
-      a1_sessions += stats.a1_sessions
-      if (stats.a1_score_type === 'MP') a1_avg_pct = stats.a1_score_avg
+  if (nameText !== '') conditions.push(`pl_name LIKE ${addParam(params, containsPattern(nameText))} ESCAPE '\\'`)
+  if (nzbText !== '') conditions.push(`CAST(pl_player_nzb AS TEXT) LIKE ${addParam(params, containsPattern(nzbText))} ESCAPE '\\'`)
+  if (filters.members_only) conditions.push('pl_player_nzb > 0')
+  if (filters.pl_rank.size > 0) conditions.push(`${rankChoiceSql(params, 'pl_rank')} IN ${addList(params, [...filters.pl_rank])}`)
+  if (filters.pl_grade.size > 0) conditions.push(`pl_grade IN ${addList(params, [...filters.pl_grade])}`)
+  if (filters.pl_club_nzb.size > 0) conditions.push(`pl_club_nzb IN ${addList(params, [...filters.pl_club_nzb].map(Number))}`)
+  if (ratingMin !== null) conditions.push(`pl_rating >= ${addParam(params, ratingMin)}`)
+  if (aPointsMin !== null) conditions.push(`pl_a_points >= ${addParam(params, aPointsMin)}`)
+  const having = sessionsMin === null ? '' : `HAVING COALESCE(SUM(a1_sessions), 0) >= ${addParam(params, sessionsMin)}`
+  const fetched = await table_query({
+    caller: CALLER,
+    table: 'tpl_players',
+    query: `
+      SELECT ${PLAYER_COLUMNS.join(', ')},
+             COALESCE(SUM(a1_sessions), 0) AS a1_sessions,
+             COALESCE(MAX(CASE WHEN a1_score_type = $1 THEN a1_score_avg END), 0) AS a1_avg_pct
+      FROM tpl_players
+      LEFT JOIN ta1_player_stats ON a1_plid = pl_plid AND a1_group = $2 AND a1_period = $3
+      ${whereClause(conditions)}
+      GROUP BY pl_plid
+      ${having}
+      ORDER BY pl_name COLLATE NOCASE`,
+    params
+  })
+  const rows: PlayerListRow[] = fetched.data.map(row => {
+    const player = playerFromRow(row, '')
+    const listRow = {
+      player,
+      cl_club: index.clubByNzb.get(player.pl_club_nzb) ?? '',
+      a1_sessions: row.a1_sessions,
+      a1_avg_pct: row.a1_avg_pct
     }
-    if (sessionsMin !== null && !(a1_sessions >= sessionsMin)) continue
-    rows.push({ player, cl_club: index.clubByNzb.get(player.pl_club_nzb) ?? '', a1_sessions, a1_avg_pct })
-  }
-  rows.sort((a, b) => a.player.pl_name.localeCompare(b.player.pl_name))
+    return listRow
+  })
   return rows
 }
 
@@ -624,25 +778,32 @@ export function listPlayers(index: SnapshotIndex, filters: PlayerListFilters): P
 //           filters — name, NZ number, grade, club, My players only
 //  Returns: the rows by a1_score_avg, highest first, and the group's stored total
 //----------------------------------------------------------------------------------
-export function rankPlayers(index: SnapshotIndex, choice: RankingChoice, filters: RankPlayersFilters): Ranking<RankPlayerRow> {
-  const nameText = filters.pl_name.trim().toLowerCase()
+export async function rankPlayers(index: SnapshotIndex, choice: RankingChoice, filters: RankPlayersFilters): Promise<Ranking<RankPlayerRow>> {
+  const params: SqlValue[] = [choice.group, choice.period, choice.score_type, choice.sessions_min]
+  const conditions: string[] = ['a1_group = $1', 'a1_period = $2', 'a1_score_type = $3', 'a1_sessions >= $4']
+  const nameText = filters.pl_name.trim()
   const nzbText = filters.pl_player_nzb.trim()
-  const rows: RankPlayerRow[] = []
-  let group_total: number | null = null
-  for (const stats of index.data.ta1_player_stats) {
-    if (stats.a1_group !== choice.group || stats.a1_period !== choice.period || stats.a1_score_type !== choice.score_type) continue
-    if (group_total === null && stats.a1_group_total !== null) group_total = stats.a1_group_total
-    if (stats.a1_sessions < choice.sessions_min) continue
-    const player = index.playerByPlid.get(stats.a1_plid)
-    if (player === undefined) continue
-    if (nameText !== '' && !player.pl_name.toLowerCase().includes(nameText)) continue
-    if (nzbText !== '' && !String(player.pl_player_nzb).includes(nzbText)) continue
-    if (filters.pl_grade.size > 0 && !filters.pl_grade.has(player.pl_grade)) continue
-    if (filters.pl_club_nzb.size > 0 && !filters.pl_club_nzb.has(String(player.pl_club_nzb))) continue
-    if (filters.myPlids !== null && !filters.myPlids.has(player.pl_plid)) continue
-    rows.push({ player, cl_club: index.clubByNzb.get(player.pl_club_nzb) ?? '', stats })
-  }
-  rows.sort((a, b) => b.stats.a1_score_avg - a.stats.a1_score_avg)
+  if (nameText !== '') conditions.push(`pl_name LIKE ${addParam(params, containsPattern(nameText))} ESCAPE '\\'`)
+  if (nzbText !== '') conditions.push(`CAST(pl_player_nzb AS TEXT) LIKE ${addParam(params, containsPattern(nzbText))} ESCAPE '\\'`)
+  if (filters.pl_grade.size > 0) conditions.push(`pl_grade IN ${addList(params, [...filters.pl_grade])}`)
+  if (filters.pl_club_nzb.size > 0) conditions.push(`pl_club_nzb IN ${addList(params, [...filters.pl_club_nzb].map(Number))}`)
+  if (filters.myPlids !== null) conditions.push(`pl_plid IN ${addList(params, [...filters.myPlids])}`)
+  const fetched = await table_query({
+    caller: CALLER,
+    table: 'ta1_player_stats',
+    query: `
+      SELECT ${PLAYER_STATS_COLUMNS.join(', ')}, ${PLAYER_COLUMNS.join(', ')}
+      FROM ta1_player_stats JOIN tpl_players ON pl_plid = a1_plid
+      ${whereClause(conditions)}
+      ORDER BY a1_score_avg DESC`,
+    params
+  })
+  const rows: RankPlayerRow[] = fetched.data.map(row => {
+    const player = playerFromRow(row, '')
+    const rankRow = { player, cl_club: index.clubByNzb.get(player.pl_club_nzb) ?? '', stats: pickColumns(row, PLAYER_STATS_COLUMNS) as table_PlayerStats }
+    return rankRow
+  })
+  const group_total = await groupTotal('ta1_player_stats', 'a1', choice)
   const ranking = { rows, group_total }
   return ranking
 }
@@ -651,37 +812,64 @@ export function rankPlayers(index: SnapshotIndex, choice: RankingChoice, filters
 //  rankPartners — Rankings, Partnerships (web /api/rankings): the ta2 rows for one group,
 //  period and scoring type with at least the minimum sessions, passing the filters. Player 1
 //  is the pair's name that comes first A–Z, however the pair is stored
-//  Params:  index   — the snapshot
+//  Params:  index   — the snapshot (not read: there for the same call shape as the others)
 //           choice  — group, period, scoring type and minimum sessions
 //           filters — each player's name and NZ number, My players only (either player)
 //  Returns: the rows by a2_score_avg, highest first, and the group's stored total
 //----------------------------------------------------------------------------------
-export function rankPartners(index: SnapshotIndex, choice: RankingChoice, filters: RankPartnersFilters): Ranking<RankPartnerRow> {
-  const name1Text = filters.pl_name1.trim().toLowerCase()
+export async function rankPartners(index: SnapshotIndex, choice: RankingChoice, filters: RankPartnersFilters): Promise<Ranking<RankPartnerRow>> {
+  const params: SqlValue[] = [choice.group, choice.period, choice.score_type, choice.sessions_min]
+  const conditions: string[] = []
+  const name1Text = filters.pl_name1.trim()
   const nzb1Text = filters.pl_player_nzb1.trim()
-  const name2Text = filters.pl_name2.trim().toLowerCase()
+  const name2Text = filters.pl_name2.trim()
   const nzb2Text = filters.pl_player_nzb2.trim()
-  const rows: RankPartnerRow[] = []
-  let group_total: number | null = null
-  for (const stats of index.data.ta2_partner_stats) {
-    if (stats.a2_group !== choice.group || stats.a2_period !== choice.period || stats.a2_score_type !== choice.score_type) continue
-    if (group_total === null && stats.a2_group_total !== null) group_total = stats.a2_group_total
-    if (stats.a2_sessions < choice.sessions_min) continue
-    const pair = index.partnerByPaid.get(stats.a2_paid)
-    const stored1 = pair === undefined ? undefined : index.playerByPlid.get(pair.pa_plid1)
-    const stored2 = pair === undefined ? undefined : index.playerByPlid.get(pair.pa_plid2)
-    if (stored1 === undefined || stored2 === undefined) continue
-    const inOrder = stored1.pl_name <= stored2.pl_name
-    const player1 = inOrder ? stored1 : stored2
-    const player2 = inOrder ? stored2 : stored1
-    if (name1Text !== '' && !player1.pl_name.toLowerCase().includes(name1Text)) continue
-    if (nzb1Text !== '' && !String(player1.pl_player_nzb).includes(nzb1Text)) continue
-    if (name2Text !== '' && !player2.pl_name.toLowerCase().includes(name2Text)) continue
-    if (nzb2Text !== '' && !String(player2.pl_player_nzb).includes(nzb2Text)) continue
-    if (filters.myPlids !== null && !filters.myPlids.has(player1.pl_plid) && !filters.myPlids.has(player2.pl_plid)) continue
-    rows.push({ pa_paid: stats.a2_paid, player1, player2, stats })
+  if (name1Text !== '') conditions.push(`p1.pl_name LIKE ${addParam(params, containsPattern(name1Text))} ESCAPE '\\'`)
+  if (nzb1Text !== '') conditions.push(`CAST(p1.pl_player_nzb AS TEXT) LIKE ${addParam(params, containsPattern(nzb1Text))} ESCAPE '\\'`)
+  if (name2Text !== '') conditions.push(`p2.pl_name LIKE ${addParam(params, containsPattern(name2Text))} ESCAPE '\\'`)
+  if (nzb2Text !== '') conditions.push(`CAST(p2.pl_player_nzb AS TEXT) LIKE ${addParam(params, containsPattern(nzb2Text))} ESCAPE '\\'`)
+  if (filters.myPlids !== null) {
+    const myList1 = addList(params, [...filters.myPlids])
+    const myList2 = addList(params, [...filters.myPlids])
+    conditions.push(`(p1.pl_plid IN ${myList1} OR p2.pl_plid IN ${myList2})`)
   }
-  rows.sort((a, b) => b.stats.a2_score_avg - a.stats.a2_score_avg)
+  //
+  //  ordered: the stats rows with the pair's players in name order (plid1 first A–Z);
+  //  tpl_players then appears twice, so its columns are named p1. / p2. and given 1 / 2
+  //
+  const playerColumns = [
+    ...PLAYER_COLUMNS.map(column => `p1.${column} AS ${column}1`),
+    ...PLAYER_COLUMNS.map(column => `p2.${column} AS ${column}2`)
+  ].join(', ')
+  const fetched = await table_query({
+    caller: CALLER,
+    table: 'ta2_partner_stats',
+    query: `
+      WITH ordered AS (
+        SELECT ${PARTNER_STATS_COLUMNS.join(', ')},
+               CASE WHEN s1.pl_name <= s2.pl_name THEN pa_plid1 ELSE pa_plid2 END AS plid1,
+               CASE WHEN s1.pl_name <= s2.pl_name THEN pa_plid2 ELSE pa_plid1 END AS plid2
+        FROM ta2_partner_stats
+        JOIN tpa_partners ON pa_paid = a2_paid
+        JOIN tpl_players s1 ON s1.pl_plid = pa_plid1
+        JOIN tpl_players s2 ON s2.pl_plid = pa_plid2
+        WHERE a2_group = $1 AND a2_period = $2 AND a2_score_type = $3 AND a2_sessions >= $4
+      )
+      SELECT ${PARTNER_STATS_COLUMNS.join(', ')}, ${playerColumns}
+      FROM ordered
+      JOIN tpl_players p1 ON p1.pl_plid = plid1
+      JOIN tpl_players p2 ON p2.pl_plid = plid2
+      ${whereClause(conditions)}
+      ORDER BY a2_score_avg DESC`,
+    params
+  })
+  const rows: RankPartnerRow[] = fetched.data.map(row => ({
+    pa_paid: row.a2_paid,
+    player1: playerFromRow(row, '1'),
+    player2: playerFromRow(row, '2'),
+    stats: pickColumns(row, PARTNER_STATS_COLUMNS) as table_PartnerStats
+  }))
+  const group_total = await groupTotal('ta2_partner_stats', 'a2', choice)
   const ranking = { rows, group_total }
   return ranking
 }
@@ -699,77 +887,164 @@ export function rankChoice(pl_rank: string): string {
 
 //----------------------------------------------------------------------------------
 //  eventRounds — every session of the event a session belongs to, the summary included
-//  Params:  index   — the snapshot
+//  Params:  index   — the snapshot (not read: there for the same call shape as the others)
 //           se_seid — any session of the event
 //  Returns: the sessions in se_run_id order; [] when the session is unknown
 //----------------------------------------------------------------------------------
-export function eventRounds(index: SnapshotIndex, se_seid: number): table_Sessions[] {
-  const session = index.sessionBySeid.get(se_seid)
-  const rounds = session === undefined ? [] : (index.sessionsByEvent.get(eventKey(session)) ?? [])
+export async function eventRounds(index: SnapshotIndex, se_seid: number): Promise<table_Sessions[]> {
+  //
+  //  Self-join: s is each round, e the session given
+  //
+  const fetched = await table_query({
+    caller: CALLER,
+    table: 'tse_sessions',
+    query: `
+      SELECT ${SESSION_COLUMNS.map(column => 's.' + column).join(', ')}
+      FROM tse_sessions s
+      JOIN tse_sessions e ON e.se_seid = $1
+        AND s.se_date = e.se_date AND s.se_club_nzb = e.se_club_nzb AND s.se_event_name IS e.se_event_name
+      ORDER BY s.se_run_id`,
+    params: [se_seid]
+  })
+  const rounds = fetched.data.map(sessionFromRow)
   return rounds
 }
 
 //----------------------------------------------------------------------------------
-//  pushTo — adds a value to a Map of lists
-//  Params:  map — the map; key — its key; value — the value to add
+//  groupTotal — the stored group total for one group, period and scoring type: the first
+//  row's that has one (web: the same for every row of the group)
+//  Params:  table  — ta1_player_stats or ta2_partner_stats
+//           prefix — its column prefix, 'a1' or 'a2'
+//           choice — group, period and scoring type
+//  Returns: the total, or null when no row has one
 //----------------------------------------------------------------------------------
-function pushTo<K, V>(map: Map<K, V[]>, key: K, value: V): void {
-  const list = map.get(key)
-  if (list === undefined) map.set(key, [value])
-  else list.push(value)
-}
-
-//----------------------------------------------------------------------------------
-//  eventKey — identifies an event: se_date, se_club_nzb and se_event_name
-//  Params:  session — any session of the event
-//  Returns: the key text
-//----------------------------------------------------------------------------------
-function eventKey(session: table_Sessions): string {
-  const key = `${session.se_date}|${session.se_club_nzb}|${session.se_event_name}`
-  return key
-}
-
-//----------------------------------------------------------------------------------
-//  otherPlid — the other player of a partnership
-//  Params:  pair    — the partnership row, or undefined
-//           pl_plid — one of its players
-//  Returns: the other player's pl_plid, or null when the pair is unknown
-//----------------------------------------------------------------------------------
-function otherPlid(pair: table_Partners | undefined, pl_plid: number): number | null {
-  if (pair === undefined) return null
-  const other = pair.pa_plid1 === pl_plid ? pair.pa_plid2 : pair.pa_plid1
-  return other
-}
-
-//----------------------------------------------------------------------------------
-//  bestScoreFirst — sort order for a session's results: highest score first, a null score last
-//  Params:  a, b — two results
-//  Returns: the comparison
-//----------------------------------------------------------------------------------
-function bestScoreFirst(a: table_Results, b: table_Results): number {
-  const order = (b.re_score_value ?? -Infinity) - (a.re_score_value ?? -Infinity)
-  return order
-}
-
-//----------------------------------------------------------------------------------
-//  rankPlaces — each pair's place in one session (RANK): tied scores share the place of the
-//  first of them, a null score comes last
-//  Params:  results — the session's results, any order
-//  Returns: place by re_paid, from 1
-//----------------------------------------------------------------------------------
-function rankPlaces(results: table_Results[]): Map<number, number> {
-  const ordered = [...results].sort(bestScoreFirst)
-  const places = new Map<number, number>()
-  let place = 0
-  ordered.forEach((result, i) => {
-    //
-    //  A pair tied with the one above keeps that place; otherwise its position
-    //
-    const tiedWithAbove = i > 0 && ordered[i - 1].re_score_value === result.re_score_value
-    if (!tiedWithAbove) place = i + 1
-    places.set(result.re_paid, place)
+async function groupTotal(table: string, prefix: string, choice: RankingChoice): Promise<number | null> {
+  const fetched = await table_fetch({
+    caller: CALLER,
+    table,
+    columns: [`${prefix}_group_total`],
+    whereColumnValuePairs: [
+      { column: `${prefix}_group`, value: choice.group },
+      { column: `${prefix}_period`, value: choice.period },
+      { column: `${prefix}_score_type`, value: choice.score_type },
+      { column: `${prefix}_group_total`, value: null, operator: 'IS NOT NULL' }
+    ],
+    limit: 1
   })
-  return places
+  const total: number | null = fetched.data[0]?.[`${prefix}_group_total`] ?? null
+  return total
+}
+
+//----------------------------------------------------------------------------------
+//  playerFromRow — a tpl_players row out of a query row
+//  Params:  row    — the query row
+//           suffix — '' for the plain column names, '1' / '2' for a pair's players
+//  Returns: the table_Players
+//----------------------------------------------------------------------------------
+function playerFromRow(row: Row, suffix: string): table_Players {
+  const player: table_Players = {
+    pl_plid: row['pl_plid' + suffix],
+    pl_name: row['pl_name' + suffix],
+    pl_player_nzb: row['pl_player_nzb' + suffix],
+    pl_rank: row['pl_rank' + suffix],
+    pl_grade: row['pl_grade' + suffix],
+    pl_rating: row['pl_rating' + suffix],
+    pl_a_points: row['pl_a_points' + suffix],
+    pl_b_points: row['pl_b_points' + suffix],
+    pl_c_points: row['pl_c_points' + suffix],
+    pl_club_nzb: row['pl_club_nzb' + suffix]
+  }
+  return player
+}
+
+//----------------------------------------------------------------------------------
+//  sessionFromRow — a tse_sessions row out of a query row; se_is_summary 1 / 0 becomes
+//  true / false
+//  Params:  row — the query row
+//  Returns: the table_Sessions
+//----------------------------------------------------------------------------------
+function sessionFromRow(row: Row): table_Sessions {
+  const session = pickColumns(row, SESSION_COLUMNS) as table_Sessions
+  session.se_is_summary = row.se_is_summary === null ? null : row.se_is_summary === 1
+  return session
+}
+
+//----------------------------------------------------------------------------------
+//  pickColumns — some columns of a query row, as a new object
+//  Params:  row     — the query row
+//           columns — the column names
+//  Returns: the object
+//----------------------------------------------------------------------------------
+function pickColumns(row: Row, columns: string[]): Row {
+  const picked: Row = {}
+  for (const column of columns) picked[column] = row[column]
+  return picked
+}
+
+//----------------------------------------------------------------------------------
+//  addParam — adds a value to a query's parameters
+//  Params:  params — the parameters so far (changed)
+//           value  — the value
+//  Returns: its placeholder ($n)
+//----------------------------------------------------------------------------------
+function addParam(params: SqlValue[], value: SqlValue): string {
+  params.push(value)
+  const placeholder = '$' + params.length
+  return placeholder
+}
+
+//----------------------------------------------------------------------------------
+//  addList — adds a list of values to a query's parameters, for IN
+//  Params:  params — the parameters so far (changed)
+//           values — the values
+//  Returns: '($n, $m, ...)'; '(NULL)' (matches nothing) when the list is empty
+//----------------------------------------------------------------------------------
+function addList(params: SqlValue[], values: SqlValue[]): string {
+  if (values.length === 0) return '(NULL)'
+  const list = '(' + values.map(value => addParam(params, value)).join(', ') + ')'
+  return list
+}
+
+//----------------------------------------------------------------------------------
+//  rankChoiceSql — rankChoice as SQL: RANK_NONE_VALUES (any case) count as RANK_NONE
+//  Params:  params — the parameters so far (changed)
+//           column — the rank column
+//  Returns: the SQL expression
+//----------------------------------------------------------------------------------
+function rankChoiceSql(params: SqlValue[], column: string): string {
+  const noneList = addList(params, RANK_NONE_VALUES)
+  const sql = `(CASE WHEN LOWER(COALESCE(${column}, '')) IN ${noneList} THEN ${addParam(params, RANK_NONE)} ELSE ${column} END)`
+  return sql
+}
+
+//----------------------------------------------------------------------------------
+//  whereClause — joins conditions into a WHERE clause
+//  Params:  conditions — the conditions, all to be true
+//  Returns: 'WHERE a AND b', or '' when there are none
+//----------------------------------------------------------------------------------
+function whereClause(conditions: string[]): string {
+  const clause = conditions.length === 0 ? '' : 'WHERE ' + conditions.join(' AND ')
+  return clause
+}
+
+//----------------------------------------------------------------------------------
+//  likeEscape — typed text made safe for LIKE: % _ and \ match only themselves
+//  Params:  text — the typed text
+//  Returns: the escaped text (used with ESCAPE '\')
+//----------------------------------------------------------------------------------
+function likeEscape(text: string): string {
+  const escaped = text.replace(/[\\%_]/g, character => '\\' + character)
+  return escaped
+}
+
+//----------------------------------------------------------------------------------
+//  containsPattern — a LIKE pattern for "contains the typed text"
+//  Params:  text — the typed text
+//  Returns: '%text%', escaped
+//----------------------------------------------------------------------------------
+function containsPattern(text: string): string {
+  const pattern = '%' + likeEscape(text) + '%'
+  return pattern
 }
 
 //----------------------------------------------------------------------------------
@@ -782,16 +1057,6 @@ function numberOrNull(text: string): number | null {
   const value = trimmed === '' ? null : Number(trimmed)
   const result = value === null || Number.isNaN(value) ? null : value
   return result
-}
-
-//----------------------------------------------------------------------------------
-//  newestFirst — sort order for history rows: se_date, then se_run_id, both newest first
-//  Params:  a, b — two rows
-//  Returns: the comparison
-//----------------------------------------------------------------------------------
-function newestFirst(a: HistoryRow, b: HistoryRow): number {
-  const order = b.session.se_date.localeCompare(a.session.se_date) || b.session.se_run_id - a.session.se_run_id
-  return order
 }
 
 //----------------------------------------------------------------------------------

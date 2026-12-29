@@ -26,6 +26,8 @@
 //    2026-12-29 — phone History gets the Data / Graph switch (PLAN_build-the-performance-graphs)
 //    2026-12-30 — rs7-shared-native's components (My… names; MyButton for ActionButton)
 //                 (PLAN_move-to-rs7-shared-native-components)
+//    2026-12-30 — the pair and its History load from the SQLite snapshot (useSnapshotQuery),
+//                 with "Loading…" until they arrive (PLAN_read-the-snapshot-from-the-db)
 //==============================================================================================
 
 import { useState } from 'react'
@@ -47,7 +49,16 @@ import { formatScoreValue, formatStatsDetail, formatStatsTitle } from '@/format'
 import { useLayout } from '@/layoutContext'
 import { useSnapshot } from '@/snapshotContext'
 import { TABLET_COLORS, TABLET_TEXT } from '@/tabletStyle'
-import { findPaid, pairStats, playerHistory, type SnapshotIndex } from '@/snapshotQueries'
+import { findPaid, pairStats, playerByPlid, playerHistory, type SnapshotIndex } from '@/snapshotQueries'
+import type { table_PartnerStats, table_Players } from '@/types'
+import { useSnapshotQuery } from '@/useSnapshotQuery'
+
+type PairData = {
+  player1: table_Players
+  player2: table_Players
+  pa_paid: number
+  statsRows: table_PartnerStats[]
+}
 
 const SECTION_HISTORY = 'History'
 const SECTION_STATS = 'Stats'
@@ -62,10 +73,18 @@ export default function PartnershipScreen() {
 
   const pl_plid1 = Number(params.pl_plid1)
   const pl_plid2 = Number(params.pl_plid2)
-  const player1 = snapshot?.playerByPlid.get(pl_plid1)
-  const player2 = snapshot?.playerByPlid.get(pl_plid2)
-  const pa_paid = snapshot === null ? null : findPaid(snapshot, pl_plid1, pl_plid2)
-  if (snapshot === null || player1 === undefined || player2 === undefined || pa_paid === null) {
+  const pairQuery = useSnapshotQuery(held => loadPair(held, pl_plid1, pl_plid2), [pl_plid1, pl_plid2])
+  const historyQuery = useSnapshotQuery(held => playerHistory(held, pl_plid1, pl_plid2), [pl_plid1, pl_plid2])
+
+  const pair = pairQuery.data
+  if (pairQuery.loading) {
+    return (
+      <MyScreenScroll>
+        <InfoBox title='Loading…' />
+      </MyScreenScroll>
+    )
+  }
+  if (snapshot === null || pair === null) {
     return (
       <MyScreenScroll>
         <InfoBox title='Partnership not found' lines={['This pair is not in the downloaded results.']} />
@@ -73,14 +92,19 @@ export default function PartnershipScreen() {
     )
   }
 
+  const { player1, player2, statsRows } = pair
   const title = `${player1.pl_name} & ${player2.pl_name}`
   const showHistory = section === SECTION_HISTORY
   const showStats = section === SECTION_STATS
-  const pairHistory = playerHistory(snapshot, pl_plid1, pl_plid2)
+  const isHistoryLoading = historyQuery.data === null
+  const showHistoryLoading = isHistoryLoading && (isTablet || showHistory)
+  const showHistoryRows = !isHistoryLoading && showHistory
+  const showTabletHistory = !isHistoryLoading
+  const pairHistory = historyQuery.data ?? []
   const historyRows = showHistory ? pairHistory : []
-  const statsLines = showStats ? pairStatsLines(snapshot, pa_paid) : []
+  const statsLines = showStats ? pairStatsLines(statsRows) : []
   const players = [player1, player2]
-  const headingLines = pairHeadingLines(snapshot, pa_paid, pairHistory.length)
+  const headingLines = pairHeadingLines(statsRows, pairHistory.length)
   const headingTexts = headingLines.map(line => (
     <Text key={line} style={styles.line}>
       {line}
@@ -99,7 +123,8 @@ export default function PartnershipScreen() {
           </View>
           {headingTexts}
         </Panel>
-        <HistoryWithGraph rows={pairHistory} pl_plid={pl_plid1} showPartner={false} />
+        {showHistoryLoading && <InfoBox title='Loading…' />}
+        {showTabletHistory && <HistoryWithGraph rows={pairHistory} pl_plid={pl_plid1} showPartner={false} />}
       </MyScreenScroll>
     )
   }
@@ -113,22 +138,39 @@ export default function PartnershipScreen() {
         ))}
       </MyListBox>
       <SectionTabs choices={SECTIONS} selected={section} onSelect={setSection} />
-      {showHistory && <HistoryWithGraph rows={historyRows} pl_plid={pl_plid1} showPartner={false} />}
+      {showHistoryLoading && <InfoBox title='Loading…' />}
+      {showHistoryRows && <HistoryWithGraph rows={historyRows} pl_plid={pl_plid1} showPartner={false} />}
       {showStats && <StatsList lines={statsLines} />}
     </MyScreenScroll>
   )
 }
 
 //----------------------------------------------------------------------------------------------
+//  loadPair — the pair's two players, their partnership and its ta2 rows
+//  Params:  snapshot           — the held snapshot
+//           pl_plid1, pl_plid2 — the two players
+//  Returns: { player1, player2, pa_paid, statsRows }, or null when either player or the
+//           partnership isn't in the snapshot
+//----------------------------------------------------------------------------------------------
+async function loadPair(snapshot: SnapshotIndex, pl_plid1: number, pl_plid2: number): Promise<PairData | null> {
+  const player1 = await playerByPlid(snapshot, pl_plid1)
+  const player2 = await playerByPlid(snapshot, pl_plid2)
+  const pa_paid = await findPaid(snapshot, pl_plid1, pl_plid2)
+  if (player1 === null || player2 === null || pa_paid === null) return null
+  const statsRows = await pairStats(snapshot, pa_paid)
+  const pair: PairData = { player1, player2, pa_paid, statsRows }
+  return pair
+}
+
+//----------------------------------------------------------------------------------------------
 //  pairHeadingLines — the heading lines under the pair's names, as the web's partnership view
-//  Params:  snapshot      — the held snapshot
-//           pa_paid       — the partnership
+//  Params:  statsRows     — the pair's ta2 rows (pairStats)
 //           historyLength — the pair's history rows, used when there is no all-time ta2 row
 //  Returns: 'N sessions together', then 'MP avg: x' per scoring type played (all groups,
 //           all time)
 //----------------------------------------------------------------------------------------------
-function pairHeadingLines(snapshot: SnapshotIndex, pa_paid: number, historyLength: number): string[] {
-  const allTimeRows = pairStats(snapshot, pa_paid).filter(
+function pairHeadingLines(statsRows: table_PartnerStats[], historyLength: number): string[] {
+  const allTimeRows = statsRows.filter(
     row => row.a2_period === STATS_PERIOD_ALL && row.a2_group === STATS_GROUP_ALL
   )
   const a2_sessions = allTimeRows.length > 0 ? allTimeRows.reduce((sum, row) => sum + row.a2_sessions, 0) : historyLength
@@ -141,12 +183,11 @@ function pairHeadingLines(snapshot: SnapshotIndex, pa_paid: number, historyLengt
 
 //----------------------------------------------------------------------------------------------
 //  pairStatsLines — the pair's ta2 rows as StatsList lines
-//  Params:  snapshot — the held snapshot
-//           pa_paid  — the partnership
+//  Params:  statsRows — the pair's ta2 rows (pairStats)
 //  Returns: the lines in pairStats order
 //----------------------------------------------------------------------------------------------
-function pairStatsLines(snapshot: SnapshotIndex, pa_paid: number): StatsLine[] {
-  const lines = pairStats(snapshot, pa_paid).map(row => {
+function pairStatsLines(statsRows: table_PartnerStats[]): StatsLine[] {
+  const lines = statsRows.map(row => {
     const line: StatsLine = {
       key: `${row.a2_score_type}_${row.a2_period}_${row.a2_group}`,
       title: formatStatsTitle(row.a2_score_type, row.a2_period, row.a2_group),

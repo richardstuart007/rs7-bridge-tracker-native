@@ -13,6 +13,8 @@
 //
 //  3) CHANGE HISTORY
 //    2026-12-29 — new (PLAN_performance-graphs step 7d)
+//    2026-12-30 — both panels load from the SQLite snapshot (useSnapshotQuery) and say
+//                 "Loading…" until they arrive (PLAN_read-the-snapshot-from-the-db)
 //==============================================================================================
 
 import type { ReactNode } from 'react'
@@ -25,8 +27,9 @@ import StarButton from '@/components/StarButton'
 import { APP_FONTS, HOME_LATEST_SESSIONS_LIMIT, STATS_GROUP_ALL, STATS_PERIOD_ALL } from '@/constants'
 import { formatRecentForm, formatSessionDate } from '@/format'
 import { useMyPlayers } from '@/myPlayersContext'
-import { latestEvents, playerStats, recentForm, type SnapshotIndex } from '@/snapshotQueries'
+import { latestEvents, playerByPlid, playerStats, recentForm, type SnapshotIndex } from '@/snapshotQueries'
 import { TABLET_COLORS, TABLET_TEXT } from '@/tabletStyle'
+import { useSnapshotQuery } from '@/useSnapshotQuery'
 
 const SEARCH_WIDTH = 448
 
@@ -47,9 +50,13 @@ export default function HomePanels(props: Props) {
   const { snapshot } = props
 
   const { myPlids } = useMyPlayers()
+  const playersQuery = useSnapshotQuery(held => myPlayerRows(held, myPlids), [myPlids])
+  const sessionsQuery = useSnapshotQuery(latestSessionRows, [])
 
-  const playerRows = myPlayerRows(snapshot, myPlids)
-  const sessionRows = latestSessionRows(snapshot)
+  const playerRows = playersQuery.data ?? []
+  const sessionRows = sessionsQuery.data ?? []
+  const playersEmptyMessage = playersQuery.data === null ? 'Loading…' : 'No players yet. Find a player above, then tap the star on their page.'
+  const sessionsEmptyMessage = sessionsQuery.data === null ? 'Loading…' : 'No sessions found.'
 
   return (
     <View style={styles.home}>
@@ -59,10 +66,10 @@ export default function HomePanels(props: Props) {
       </View>
       <View style={styles.columns}>
         <View style={styles.column}>
-          <LinkPanel title='My players' rows={playerRows} emptyMessage='No players yet. Find a player above, then tap the star on their page.' />
+          <LinkPanel title='My players' rows={playerRows} emptyMessage={playersEmptyMessage} />
         </View>
         <View style={styles.column}>
-          <LinkPanel title='Latest sessions' rows={sessionRows} emptyMessage='No sessions found.' />
+          <LinkPanel title='Latest sessions' rows={sessionRows} emptyMessage={sessionsEmptyMessage} />
         </View>
       </View>
     </View>
@@ -110,16 +117,19 @@ function LinkPanel(props: { title: string; rows: PanelRow[]; emptyMessage: strin
 //  Returns: the rows, in starred order: name; club · grade; a recent-form line per scoring type
 //           (or their session count when they have none)
 //----------------------------------------------------------------------------------------------
-function myPlayerRows(snapshot: SnapshotIndex, myPlids: number[]): PanelRow[] {
-  const rows = myPlids.flatMap(pl_plid => {
-    const player = snapshot.playerByPlid.get(pl_plid)
-    if (player === undefined) return []
+async function myPlayerRows(snapshot: SnapshotIndex, myPlids: number[]): Promise<PanelRow[]> {
+  const rows: PanelRow[] = []
+  for (const pl_plid of myPlids) {
+    const player = await playerByPlid(snapshot, pl_plid)
+    if (player === null) continue
     const club = snapshot.clubByNzb.get(player.pl_club_nzb) ?? ''
-    const formLines = recentForm(snapshot, pl_plid).map(row => formatRecentForm(row.se_score_type, row.score_avg, row.recent_score_avg))
+    const formRows = await recentForm(snapshot, pl_plid)
+    const formLines = formRows.map(row => formatRecentForm(row.se_score_type, row.score_avg, row.recent_score_avg))
     //
     //  Until there is recent form, their all-groups all-time sessions (web: a1_sessions)
     //
-    const a1_sessions = playerStats(snapshot, pl_plid)
+    const statsRows = await playerStats(snapshot, pl_plid)
+    const a1_sessions = statsRows
       .filter(stats => stats.a1_group === STATS_GROUP_ALL && stats.a1_period === STATS_PERIOD_ALL)
       .reduce((sum, stats) => sum + stats.a1_sessions, 0)
     const row: PanelRow = {
@@ -130,8 +140,8 @@ function myPlayerRows(snapshot: SnapshotIndex, myPlids: number[]): PanelRow[] {
       star: <StarButton pl_plid={pl_plid} small />,
       onPress: () => openPlayer(pl_plid)
     }
-    return [row]
-  })
+    rows.push(row)
+  }
   return rows
 }
 
@@ -141,8 +151,9 @@ function myPlayerRows(snapshot: SnapshotIndex, myPlids: number[]): PanelRow[] {
 //  Returns: HOME_LATEST_SESSIONS_LIMIT rows, newest first: event; club · N rounds (when more
 //           than one); date · scoring
 //----------------------------------------------------------------------------------------------
-function latestSessionRows(snapshot: SnapshotIndex): PanelRow[] {
-  const rows = latestEvents(snapshot, HOME_LATEST_SESSIONS_LIMIT).map(event => {
+async function latestSessionRows(snapshot: SnapshotIndex): Promise<PanelRow[]> {
+  const events = await latestEvents(snapshot, HOME_LATEST_SESSIONS_LIMIT)
+  const rows = events.map(event => {
     const roundsText = event.rounds > 1 ? `${event.rounds} rounds` : ''
     const row: PanelRow = {
       key: event.se_seid,

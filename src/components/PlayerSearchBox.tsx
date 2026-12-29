@@ -15,6 +15,8 @@
 //  3) CHANGE HISTORY
 //    2026-12-29 — new (PLAN_performance-graphs step 7b)
 //    2026-12-30 — the box is rs7-shared-native's MyInput (PLAN_move-to-rs7-shared-native-components)
+//    2026-12-30 — the matches load from the SQLite snapshot (useSnapshotQuery); "No player
+//                 matches" only once they have arrived (PLAN_read-the-snapshot-from-the-db)
 //==============================================================================================
 
 import { useState } from 'react'
@@ -25,6 +27,7 @@ import { MyInput } from 'rs7-shared-native/MyInput'
 import { APP_FONTS, PLAYER_SEARCH_MIN_CHARS } from '@/constants'
 import { searchPlayers, type SnapshotIndex } from '@/snapshotQueries'
 import { TABLET_COLORS, TABLET_TEXT } from '@/tabletStyle'
+import { useSnapshotQuery } from '@/useSnapshotQuery'
 
 type Props = {
   snapshot: SnapshotIndex
@@ -36,12 +39,15 @@ export default function PlayerSearchBox(props: Props) {
 
   const [searchText, setSearchText] = useState('')
 
-  const matches = searchPlayers(snapshot, searchText).map(player => ({
+  const searchQuery = useSnapshotQuery(held => searchPlayers(held, searchText), [searchText])
+
+  const players = searchQuery.data ?? []
+  const matches = players.map(player => ({
     pl_plid: player.pl_plid,
     text: [player.pl_name, snapshot.clubByNzb.get(player.pl_club_nzb) ?? ''].filter(Boolean).join(' · ')
   }))
   const showList = searchText.trim().length >= PLAYER_SEARCH_MIN_CHARS
-  const showNoMatch = showList && matches.length === 0
+  const showNoMatch = showList && searchQuery.data !== null && matches.length === 0
 
   return (
     <View style={styles.box}>

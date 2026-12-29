@@ -1,40 +1,44 @@
 //==============================================================================================
 //  1) DESCRIPTION
-//    snapshotCheck — the runtime check of a snapshot file, before the app uses or stores it,
-//    and its conversion from the compact form sent ({ columns, rows }) to row objects.
+//    snapshotCheck — the check of an attached snapshot file (SQLite), before the app uses it.
 //
 //    Exports:
-//      checkSnapshot — parses, checks and loads one snapshot file (import format v1)
-//      CheckResult   — { ok: true, data } or { ok: false, error } (a readable message)
+//      checkSnapshotDb — checks the file attached under one alias: its texp_export row, then
+//                        every table the app reads with every column it reads
+//      CheckResult     — { ok: true, data } or { ok: false, error } (a readable message)
 //
 //  2) NOTES
 //    exp_version is checked before anything else, so a file for an older or newer app gets a
 //    clear message rather than a list of missing columns. Each table must be present, with
-//    every column the app reads (SNAPSHOT_COLUMNS) in its columns list; extra columns are
-//    ignored. Values are not checked row by row (750,000+ rows would slow every start); the
-//    export writes them exactly as stored. Never throws.
-//    The size check uses the text's length (one per character), close to its bytes for this
-//    mostly-ASCII file, without encoding 29 MB again.
+//    every column the app reads (SNAPSHOT_COLUMNS); extra columns and tables are ignored. Values
+//    are not checked row by row; the export writes them exactly as stored. Never throws: a
+//    failed query (e.g. the empty file db_attach leaves when a file is missing) is a failed
+//    check.
+//    The alias is always SNAPSHOT_DB_ALIAS or SNAPSHOT_DB_NEW_ALIAS (letters only), so it can
+//    be written into the SQL; table and alias names can't be $n placeholders.
 //    Copied from rs7-bridgequiz-native's questionSetCheck.ts — keep the two parallel.
 //
 //  3) CHANGE HISTORY
 //    2026-12-24 — new: copied from questionSetCheck.ts; table checks by columns list, rows
 //                 converted by tableToRows; checkSetList and the per-row checks dropped
+//    2026-12-30 — the snapshot is a SQLite file: checkSnapshot (JSON) replaced by
+//                 checkSnapshotDb, which checks the attached file's texp_export and each
+//                 table's columns (PLAN_read-the-snapshot-from-the-db)
 //==============================================================================================
 
-import { SNAPSHOT_EXP_VERSION, SNAPSHOT_MAXBYTES } from '@/constants'
-import type { SnapshotData, SnapshotFile } from '@/types'
+import { table_query } from 'rs7-shared-native/table_query'
+
+import { SNAPSHOT_DB_VERSION } from '@/constants'
+import type { table_Export } from '@/types'
 
 export type CheckResult<T> = { ok: true; data: T } | { ok: false; error: string }
 
-type Row = Record<string, unknown>
-
-type TableName = Exclude<keyof SnapshotFile, 'texp_export'>
+const CALLER = 'snapshotCheck'
 
 //
-//  The columns the app reads from each table (import format v1)
+//  The columns the app reads from each table (file format v2)
 //
-const SNAPSHOT_COLUMNS: Record<TableName, string[]> = {
+const SNAPSHOT_COLUMNS: Record<string, string[]> = {
   tpl_players: ['pl_plid', 'pl_name', 'pl_player_nzb', 'pl_rank', 'pl_grade', 'pl_rating', 'pl_a_points', 'pl_b_points', 'pl_c_points', 'pl_club_nzb'],
   tse_sessions: ['se_seid', 'se_date', 'se_day_of_week', 'se_score_type', 'se_run_id', 'se_event_name', 'se_tournament', 'se_event_type', 'se_is_summary', 'se_club_nzb'],
   tre_results: ['re_reid', 're_seid', 're_paid', 're_score_value'],
@@ -47,128 +51,76 @@ const SNAPSHOT_COLUMNS: Record<TableName, string[]> = {
   tet_event_types: ['et_etid', 'et_event_type']
 }
 
-const TABLE_NAMES = Object.keys(SNAPSHOT_COLUMNS) as TableName[]
+const TABLE_NAMES = Object.keys(SNAPSHOT_COLUMNS)
 
 //----------------------------------------------------------------------------------
-//  checkSnapshot — parses, checks and loads one snapshot file
-//  Params:  text — the file's contents
-//  Returns: the loaded data (tables as row objects), or a readable error
+//  checkSnapshotDb — checks the snapshot file attached under one alias
+//  Params:  alias — the name it is attached under
+//  Returns: its texp_export row, or a readable error
 //----------------------------------------------------------------------------------
-export function checkSnapshot(text: string): CheckResult<SnapshotData> {
-  const parsed = parseJson(text)
-  if (!parsed.ok) return parsed
-  const file = parsed.data
-  if (!isRow(file) || !isRow(file.texp_export)) {
-    const result: CheckResult<SnapshotData> = { ok: false, error: 'This is not a results file.' }
+export async function checkSnapshotDb(alias: string): Promise<CheckResult<table_Export>> {
+  const exported = await readExportRow(alias)
+  if (!exported.ok) return exported
+  for (const table of TABLE_NAMES) {
+    const error = await tableColumnsError(alias, table)
+    if (error !== null) {
+      const result: CheckResult<table_Export> = { ok: false, error }
+      return result
+    }
+  }
+  return exported
+}
+
+//----------------------------------------------------------------------------------
+//  readExportRow — reads and checks the texp_export row; exp_version first, for a clear
+//  message
+//  Params:  alias — the name the file is attached under
+//  Returns: the row, or a readable error
+//----------------------------------------------------------------------------------
+async function readExportRow(alias: string): Promise<CheckResult<table_Export>> {
+  const fetched = await table_query({
+    caller: CALLER,
+    table: 'texp_export',
+    query: `SELECT exp_version, exp_exported_at, exp_results_to FROM ${alias}.texp_export LIMIT 1`
+  })
+  const row = fetched.data[0] as table_Export | undefined
+  if (!fetched.ok || row === undefined) {
+    const result: CheckResult<table_Export> = { ok: false, error: 'This is not a results file.' }
     return result
   }
-  const exportError = exportRowError(file.texp_export)
-  const firstError = exportError ?? TABLE_NAMES.map(name => tableShapeError(file[name], name)).find(e => e !== null) ?? null
-  if (firstError !== null) {
-    const result: CheckResult<SnapshotData> = { ok: false, error: firstError }
+  if (row.exp_version !== SNAPSHOT_DB_VERSION) {
+    const result: CheckResult<table_Export> = {
+      ok: false,
+      error: 'These results are for a different version of rs7 Bridge Tracker. Update the app.'
+    }
     return result
   }
-  //
-  //  Every table passed: turn each one's rows into objects with the database column names
-  //
-  const loaded: Row = { texp_export: file.texp_export }
-  for (const name of TABLE_NAMES) loaded[name] = tableToRows(file[name] as Row, SNAPSHOT_COLUMNS[name])
-  const data = loaded as unknown as SnapshotData
-  const result: CheckResult<SnapshotData> = { ok: true, data }
+  const isGood = typeof row.exp_exported_at === 'string' && typeof row.exp_results_to === 'string'
+  const result: CheckResult<table_Export> = isGood
+    ? { ok: true, data: row }
+    : { ok: false, error: 'texp_export: exp_exported_at or exp_results_to is missing or wrong.' }
   return result
 }
 
 //----------------------------------------------------------------------------------
-//  parseJson — size check, then JSON.parse without throwing
-//  Params:  text — the file's contents
-//  Returns: the parsed value, or a readable error
-//----------------------------------------------------------------------------------
-function parseJson(text: string): CheckResult<unknown> {
-  if (text.length > SNAPSHOT_MAXBYTES) {
-    const result: CheckResult<unknown> = { ok: false, error: 'The file is too large.' }
-    return result
-  }
-  try {
-    const data: unknown = JSON.parse(text)
-    const result: CheckResult<unknown> = { ok: true, data }
-    return result
-  } catch {
-    const result: CheckResult<unknown> = { ok: false, error: 'The file is not valid JSON.' }
-    return result
-  }
-}
-
-//----------------------------------------------------------------------------------
-//  exportRowError — checks the texp_export row; exp_version first, for a clear message
-//  Params:  row — the row
-//  Returns: a readable error, or null when the row is good
-//----------------------------------------------------------------------------------
-function exportRowError(row: Row): string | null {
-  if (row.exp_version !== SNAPSHOT_EXP_VERSION) {
-    const error = 'These results are for a different version of rs7 Bridge Tracker. Update the app.'
-    return error
-  }
-  const isGood = isString(row.exp_exported_at) && isString(row.exp_results_to)
-  const error = isGood ? null : 'texp_export: exp_exported_at or exp_results_to is missing or wrong.'
-  return error
-}
-
-//----------------------------------------------------------------------------------
-//  tableShapeError — checks one table: { columns, rows }, every needed column present, every
-//  row an array
-//  Params:  table — the table's value
-//           name  — the table name, for the message and its needed columns
+//  tableColumnsError — checks one table is present with every column the app reads
+//  Params:  alias — the name the file is attached under
+//           table — the table name
 //  Returns: a readable error, or null when the table is good
 //----------------------------------------------------------------------------------
-function tableShapeError(table: unknown, name: TableName): string | null {
-  if (!isRow(table) || !Array.isArray(table.columns) || !Array.isArray(table.rows)) {
-    const error = `The file has no ${name} table.`
-    return error
-  }
-  const columns = table.columns as unknown[]
-  const missing = SNAPSHOT_COLUMNS[name].find(column => !columns.includes(column))
-  if (missing !== undefined) {
-    const error = `${name}: column ${missing} is missing.`
-    return error
-  }
-  const isAllArrays = (table.rows as unknown[]).every(row => Array.isArray(row))
-  const error = isAllArrays ? null : `${name}: a row is not a list of values.`
-  return error
-}
-
-//----------------------------------------------------------------------------------
-//  tableToRows — turns a checked table's rows into objects
-//  Params:  table   — the checked { columns, rows }
-//           needed  — the columns to keep (SNAPSHOT_COLUMNS for the table)
-//  Returns: one object per row, keyed by the database column names
-//----------------------------------------------------------------------------------
-function tableToRows(table: Row, needed: string[]): Row[] {
-  const columns = table.columns as string[]
-  const positions = needed.map(column => columns.indexOf(column))
-  const rows = (table.rows as unknown[][]).map(values => {
-    const row: Row = {}
-    for (let i = 0; i < needed.length; i++) row[needed[i]] = values[positions[i]]
-    return row
+async function tableColumnsError(alias: string, table: string): Promise<string | null> {
+  const fetched = await table_query({
+    caller: CALLER,
+    table,
+    query: 'SELECT name FROM pragma_table_info($1, $2)',
+    params: [table, alias]
   })
-  return rows
-}
-
-//----------------------------------------------------------------------------------
-//  isRow — a plain object
-//  Params:  value — anything
-//  Returns: true when value is an object that is not null or an array
-//----------------------------------------------------------------------------------
-function isRow(value: unknown): value is Row {
-  const result = typeof value === 'object' && value !== null && !Array.isArray(value)
-  return result
-}
-
-//----------------------------------------------------------------------------------
-//  isString — a string
-//  Params:  value — anything
-//  Returns: true when value is a string
-//----------------------------------------------------------------------------------
-function isString(value: unknown): boolean {
-  const result = typeof value === 'string'
-  return result
+  const columns = fetched.data.map(row => String(row.name))
+  if (columns.length === 0) {
+    const error = `The file has no ${table} table.`
+    return error
+  }
+  const missing = SNAPSHOT_COLUMNS[table].find(column => !columns.includes(column))
+  const error = missing === undefined ? null : `${table}: column ${missing} is missing.`
+  return error
 }

@@ -25,6 +25,9 @@
 //    2026-12-30 — rs7-shared-native's components (MyButton, MyInput, MyListBox, MyListRow,
 //                 MyScreenScroll, MyUpdateBanner) and appVersion
 //                 (PLAN_move-to-rs7-shared-native-components)
+//    2026-12-30 — the lists load from the SQLite snapshot (useSnapshotQuery), Latest events
+//                 shows "Loading…" until they arrive; the box's counts come from the snapshot
+//                 (PLAN_read-the-snapshot-from-the-db)
 //==============================================================================================
 
 import { useEffect, useState } from 'react'
@@ -58,7 +61,9 @@ import { formatRecentForm, formatSessionDate } from '@/format'
 import { useLayout } from '@/layoutContext'
 import { useMyPlayers } from '@/myPlayersContext'
 import { useSnapshot } from '@/snapshotContext'
-import { latestEvents, recentForm, searchPlayers, type SnapshotIndex } from '@/snapshotQueries'
+import { latestEvents, playerByPlid, recentForm, searchPlayers, type SnapshotIndex } from '@/snapshotQueries'
+import type { table_Players } from '@/types'
+import { useSnapshotQuery } from '@/useSnapshotQuery'
 
 const TAB_HOME = 'Home'
 const TAB_PLAYERS = 'Players'
@@ -112,12 +117,16 @@ export default function HomeScreen() {
   const showPlayersTab = hasSnapshot && shownTab === TAB_PLAYERS
   const showSessionsTab = hasSnapshot && shownTab === TAB_SESSIONS
   const showRankingsTab = hasSnapshot && shownTab === TAB_RANKINGS
-  const searchRows = snapshot === null || !showPhoneHome ? [] : searchPlayers(snapshot, searchText)
+  const searchQuery = useSnapshotQuery(held => phoneSearch(held, searchText, showPhoneHome), [searchText, showPhoneHome])
+  const myPlayersQuery = useSnapshotQuery(held => myPlayerLines(held, myPlids, showPhoneHome), [myPlids, showPhoneHome])
+  const eventsQuery = useSnapshotQuery(held => eventLines(held, showPhoneHome), [showPhoneHome])
+  const searchRows = searchQuery.data ?? []
   const showSearchRows = searchText.trim().length >= PLAYER_SEARCH_MIN_CHARS
-  const showNoMatch = showSearchRows && searchRows.length === 0
-  const myPlayerRows = snapshot === null || !showPhoneHome ? [] : myPlayerLines(snapshot, myPlids)
+  const showNoMatch = showSearchRows && searchQuery.data !== null && searchRows.length === 0
+  const myPlayerRows = myPlayersQuery.data ?? []
   const showMyPlayers = showPhoneHome && myPlayerRows.length > 0
-  const eventRows = snapshot === null || !showPhoneHome ? [] : eventLines(snapshot)
+  const eventRows = eventsQuery.data ?? []
+  const showEventsLoading = eventsQuery.data === null
   const resultsUpTo = isTablet && snapshot !== null ? <ResultsUpTo snapshot={snapshot} /> : null
   const homePanels = showTabletHome && snapshot !== null ? <HomePanels snapshot={snapshot} /> : null
   const playersTab = showPlayersTab && snapshot !== null ? <PlayersTab snapshot={snapshot} /> : null
@@ -167,6 +176,7 @@ export default function HomeScreen() {
       )}
       {showHomeLists && (
         <MyListBox heading='Latest events'>
+          {showEventsLoading && <MyListRow title='Loading…' detail='Reading the downloaded results.' />}
           {eventRows.map(row => (
             <MyListRow key={row.se_seid} title={row.title} detail={row.detail} onPress={() => openSession(row.se_seid)} />
           ))}
@@ -201,9 +211,22 @@ function snapshotTitle(snapshot: SnapshotIndex | null, status: string): string {
 function snapshotLines(snapshot: SnapshotIndex | null): string[] {
   if (snapshot === null) return []
   const exported = new Date(snapshot.data.texp_export.exp_exported_at).toLocaleString()
-  const counts = `${snapshot.data.tpl_players.length} players · ${snapshot.data.tse_sessions.length} sessions`
+  const counts = `${snapshot.pl_count} players · ${snapshot.se_count} sessions`
   const lines = [`Exported ${exported}`, counts]
   return lines
+}
+
+//----------------------------------------------------------------------------------------------
+//  phoneSearch — the phone Home's player search
+//  Params:  snapshot — the held snapshot
+//           text     — what was typed
+//           isShown  — false when the phone Home isn't showing (nothing is read)
+//  Returns: the matching players (searchPlayers)
+//----------------------------------------------------------------------------------------------
+async function phoneSearch(snapshot: SnapshotIndex, text: string, isShown: boolean): Promise<table_Players[]> {
+  if (!isShown) return []
+  const players = await searchPlayers(snapshot, text)
+  return players
 }
 
 //----------------------------------------------------------------------------------------------
@@ -211,28 +234,38 @@ function snapshotLines(snapshot: SnapshotIndex | null): string[] {
 //  club, then one recent-form line per scoring type
 //  Params:  snapshot — the held snapshot
 //           myPlids  — the starred pl_plids
+//           isShown  — false when the phone Home isn't showing (nothing is read)
 //  Returns: the rows, in starred order
 //----------------------------------------------------------------------------------------------
-function myPlayerLines(snapshot: SnapshotIndex, myPlids: number[]): { pl_plid: number; title: string; detail: string }[] {
-  const rows = myPlids.flatMap(pl_plid => {
-    const player = snapshot.playerByPlid.get(pl_plid)
-    if (player === undefined) return []
+async function myPlayerLines(
+  snapshot: SnapshotIndex,
+  myPlids: number[],
+  isShown: boolean
+): Promise<{ pl_plid: number; title: string; detail: string }[]> {
+  const rows: { pl_plid: number; title: string; detail: string }[] = []
+  if (!isShown) return rows
+  for (const pl_plid of myPlids) {
+    const player = await playerByPlid(snapshot, pl_plid)
+    if (player === null) continue
     const club = snapshot.clubByNzb.get(player.pl_club_nzb) ?? ''
-    const form = recentForm(snapshot, pl_plid).map(row => formatRecentForm(row.se_score_type, row.score_avg, row.recent_score_avg))
+    const formRows = await recentForm(snapshot, pl_plid)
+    const form = formRows.map(row => formatRecentForm(row.se_score_type, row.score_avg, row.recent_score_avg))
     const detail = [[player.pl_grade, club].filter(Boolean).join(' · '), ...form].join('\n')
-    const row = { pl_plid, title: player.pl_name, detail }
-    return [row]
-  })
+    rows.push({ pl_plid, title: player.pl_name, detail })
+  }
   return rows
 }
 
 //----------------------------------------------------------------------------------------------
 //  eventLines — the latest events as rows: event name, then date, club, rounds and scoring
 //  Params:  snapshot — the held snapshot
+//           isShown  — false when the phone Home isn't showing (nothing is read)
 //  Returns: HOME_LATEST_SESSIONS_LIMIT rows, newest first
 //----------------------------------------------------------------------------------------------
-function eventLines(snapshot: SnapshotIndex): { se_seid: number; title: string; detail: string }[] {
-  const rows = latestEvents(snapshot, HOME_LATEST_SESSIONS_LIMIT).map(event => {
+async function eventLines(snapshot: SnapshotIndex, isShown: boolean): Promise<{ se_seid: number; title: string; detail: string }[]> {
+  if (!isShown) return []
+  const events = await latestEvents(snapshot, HOME_LATEST_SESSIONS_LIMIT)
+  const rows = events.map(event => {
     const roundsText = event.rounds === 1 ? '1 round' : `${event.rounds} rounds`
     const detail = [formatSessionDate(event.se_date), event.cl_club, roundsText, event.se_score_type].filter(Boolean).join(' · ')
     const row = { se_seid: event.se_seid, title: event.se_event_name, detail }

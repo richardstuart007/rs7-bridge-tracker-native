@@ -1,65 +1,63 @@
 //==============================================================================================
 //  1) DESCRIPTION
-//    snapshotRemote — reads the published snapshot from Cloudflare R2 (SNAPSHOT_BASE_URL).
+//    snapshotRemote — downloads the published snapshot from Cloudflare R2 (SNAPSHOT_BASE_URL).
 //    Called only when the user taps Download — the app never goes online by itself for data.
 //
 //    Exports:
-//      fetchSnapshotText — the snapshot file's contents
+//      downloadSnapshotDb — downloads the snapshot's SQLite file (SNAPSHOT_DB_FILENAME) into a
+//                           file on the phone
 //
 //  2) NOTES
-//    The request gives up after SNAPSHOT_FETCH_TIMEOUT_MS. Offline, timeout or HTTP error all
-//    come back as { ok: false, error } with a readable message; nothing throws. The contents are
-//    checked by the caller (snapshotStore) before saving.
+//    The file goes straight to the phone's storage (expo-file-system), never into memory as
+//    text. The download gives up after SNAPSHOT_FETCH_TIMEOUT_MS. Offline, timeout or HTTP error
+//    all come back as { ok: false, error } with a readable message; nothing throws. The file is
+//    checked by the caller (snapshotStore) before it replaces the held copy.
 //    Copied from rs7-bridgequiz-native's questionSetRemote.ts — keep the two parallel.
 //
 //  3) CHANGE HISTORY
 //    2026-12-24 — new: copied from questionSetRemote.ts (fetchSetList dropped: no list file)
 //    2026-12-30 — failures logged with rs7-shared-native's write_logging (was console.error)
 //                 (PLAN_move-to-rs7-shared-native-components)
+//    2026-12-30 — fetchSnapshotText (JSON text) replaced by downloadSnapshotDb, which writes the
+//                 SQLite file to the phone; files over SNAPSHOT_MAXBYTES are refused
+//                 (PLAN_read-the-snapshot-from-the-db)
 //==============================================================================================
 
+import { File } from 'expo-file-system'
 import { write_logging } from 'rs7-shared-native/write_logging'
 
-import { SNAPSHOT_BASE_URL, SNAPSHOT_FETCH_TIMEOUT_MS, SNAPSHOT_FILENAME } from '@/constants'
+import { SNAPSHOT_BASE_URL, SNAPSHOT_DB_FILENAME, SNAPSHOT_FETCH_TIMEOUT_MS, SNAPSHOT_MAXBYTES } from '@/constants'
 import type { CheckResult } from '@/snapshotCheck'
 
 //----------------------------------------------------------------------------------
-//  fetchSnapshotText — reads the snapshot file
-//  Returns: the file's contents (not yet checked), or a readable error
+//  downloadSnapshotDb — downloads the snapshot file
+//  Params:  destination — the file to write (overwritten if it is there)
+//  Returns: ok, or a readable error (the destination may then hold a part file)
 //----------------------------------------------------------------------------------
-export async function fetchSnapshotText(): Promise<CheckResult<string>> {
-  const result = await fetchText(SNAPSHOT_FILENAME)
-  return result
-}
-
-//----------------------------------------------------------------------------------
-//  fetchText — GET a file under SNAPSHOT_BASE_URL with a timeout
-//  Params:  filename — the file's name
-//  Returns: the response text, or a readable error
-//----------------------------------------------------------------------------------
-async function fetchText(filename: string): Promise<CheckResult<string>> {
+export async function downloadSnapshotDb(destination: File): Promise<CheckResult<null>> {
   if (SNAPSHOT_BASE_URL === '') {
-    const result: CheckResult<string> = { ok: false, error: 'No download address is set in this version of the app.' }
+    const result: CheckResult<null> = { ok: false, error: 'No download address is set in this version of the app.' }
     return result
   }
-  const url = SNAPSHOT_BASE_URL + encodeURIComponent(filename)
+  const url = SNAPSHOT_BASE_URL + encodeURIComponent(SNAPSHOT_DB_FILENAME)
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), SNAPSHOT_FETCH_TIMEOUT_MS)
   try {
-    const response = await fetch(url, { signal: controller.signal, cache: 'no-store' })
-    if (!response.ok) {
-      const result: CheckResult<string> = {
-        ok: false,
-        error: `The results could not be downloaded (error ${response.status}).`
-      }
+    const file = await File.downloadFileAsync(url, destination, { idempotent: true, signal: controller.signal })
+    if ((file.size ?? 0) > SNAPSHOT_MAXBYTES) {
+      const result: CheckResult<null> = { ok: false, error: 'The file is too large.' }
       return result
     }
-    const text = await response.text()
-    const result: CheckResult<string> = { ok: true, data: text }
+    const result: CheckResult<null> = { ok: true, data: null }
     return result
   } catch (error) {
-    write_logging({ lg_caller: 'snapshotRemote', lg_functionname: 'fetchText', lg_msg: 'Snapshot not downloaded: ' + (error as Error).message, lg_severity: 'E' })
-    const result: CheckResult<string> = {
+    write_logging({
+      lg_caller: 'snapshotRemote',
+      lg_functionname: 'downloadSnapshotDb',
+      lg_msg: 'Snapshot not downloaded: ' + (error as Error).message,
+      lg_severity: 'E'
+    })
+    const result: CheckResult<null> = {
       ok: false,
       error: 'The results could not be downloaded. Check your internet connection and try again.'
     }

@@ -14,6 +14,8 @@
 //
 //  3) CHANGE HISTORY
 //    2026-12-29 — new (PLAN_performance-graphs step 7d)
+//    2026-12-30 — the list loads from the SQLite snapshot (useSnapshotQuery), "Loading…" until
+//                 it arrives (PLAN_read-the-snapshot-from-the-db)
 //==============================================================================================
 
 import { useEffect, useMemo, useState } from 'react'
@@ -36,6 +38,7 @@ import {
 import { formatSessionDate } from '@/format'
 import { clubChoices } from '@/lookupChoices'
 import { listSessions, type SessionListRow, type SnapshotIndex } from '@/snapshotQueries'
+import { useSnapshotQuery } from '@/useSnapshotQuery'
 
 const DAY_CHOICES: Choice<string>[] = DAYS_OF_WEEK.map(value => ({ value, label: value }))
 const TOURNAMENT_CHOICES: Choice<string>[] = TOURNAMENT_GROUPS.map(value => ({ value, label: value }))
@@ -61,9 +64,9 @@ export default function SessionsTab(props: Props) {
   const [filter_se_event_name, setFilter_se_event_name] = useState('')
 
   const clubs = useMemo(() => clubChoices(snapshot), [snapshot])
-  const sessions = useMemo(
-    () =>
-      listSessions(snapshot, {
+  const sessionsQuery = useSnapshotQuery(
+    held =>
+      listSessions(held, {
         se_date_from: filter_se_date_from,
         se_day_of_week: filter_se_day_of_week,
         se_tournament: filter_se_tournament,
@@ -72,9 +75,11 @@ export default function SessionsTab(props: Props) {
         se_club_nzb: filter_se_club_nzb,
         se_event_name: filter_se_event_name
       }),
-    [snapshot, filter_se_date_from, filter_se_day_of_week, filter_se_tournament, filter_se_score_type, filter_se_is_summary,
+    [filter_se_date_from, filter_se_day_of_week, filter_se_tournament, filter_se_score_type, filter_se_is_summary,
       filter_se_club_nzb, filter_se_event_name]
   )
+  const sessions = sessionsQuery.data ?? []
+  const emptyMessage = sessionsQuery.data === null ? 'Loading…' : 'No sessions found.'
   const pager = usePager(sessions)
 
   useEffect(() => {
@@ -135,7 +140,7 @@ export default function SessionsTab(props: Props) {
 
   return (
     <Panel heading='Sessions' note={note}>
-      <DataTable columns={columns} rows={rows} emptyMessage='No sessions found.' />
+      <DataTable columns={columns} rows={rows} emptyMessage={emptyMessage} />
       <TablePager pager={pager} />
     </Panel>
   )

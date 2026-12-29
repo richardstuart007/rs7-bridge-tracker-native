@@ -1,12 +1,12 @@
 //==============================================================================================
 //  1) DESCRIPTION
 //    Data shapes for the app. Field names match rs7-bridge-tracker's database columns exactly
-//    (no aliases). The snapshot file (import format v1, see docs/plans/PLAN_snapshot-prototype.md)
-//    is "tables in JSON form": each key is a table name; each table is sent compactly as
-//    { columns, rows } and turned back into row objects of these types when it loads.
+//    (no aliases). The snapshot file is a SQLite file with these tables under the same names
+//    (file format v2, exported by rs7-bridge-tracker); a query's rows are turned into these
+//    types (e.g. se_is_summary, stored as 1 / 0, becomes true / false).
 //
-//    table_Export — the snapshot's own row (texp_export; not a database table):
-//      exp_version     — file-format version (SNAPSHOT_EXP_VERSION)
+//    table_Export — the snapshot's own row (texp_export; not a table in the web's database):
+//      exp_version     — file-format version (SNAPSHOT_DB_VERSION)
 //      exp_exported_at — UTC time the snapshot was exported (ISO text)
 //      exp_results_to  — the newest session date in the snapshot, 'YYYY-MM-DD' ("Results up to")
 //
@@ -19,14 +19,13 @@
 //    table_PartnerStats  — ta2_partner_stats (without a2_a2id)
 //    table_Clubs, table_Grades, table_Ranks, table_EventTypes — the lookup tables
 //
-//    SnapshotTable — one table as sent in the file: column names, then one array per row
-//
-//    SnapshotFile — the whole file as sent: texp_export plus every table as a SnapshotTable
-//
-//    SnapshotData — the whole file once loaded: texp_export plus every table as row objects
+//    SnapshotLookups — what is read into memory once per snapshot: texp_export and the small
+//                      lookup tables the filters' choice lists need
 //
 //  3) CHANGE HISTORY
 //    2026-12-24 — new: import format v1
+//    2026-12-30 — SnapshotTable, SnapshotFile and SnapshotData (the JSON file) replaced by
+//                 SnapshotLookups (PLAN_read-the-snapshot-from-the-db)
 //==============================================================================================
 
 export type table_Export = {
@@ -119,33 +118,8 @@ export type table_EventTypes = {
   et_event_type: string
 }
 
-export type SnapshotTable = {
-  columns: string[]
-  rows: unknown[][]
-}
-
-export type SnapshotFile = {
+export type SnapshotLookups = {
   texp_export: table_Export
-  tpl_players: SnapshotTable
-  tse_sessions: SnapshotTable
-  tre_results: SnapshotTable
-  tpa_partners: SnapshotTable
-  ta1_player_stats: SnapshotTable
-  ta2_partner_stats: SnapshotTable
-  tcl_clubs: SnapshotTable
-  tgr_grades: SnapshotTable
-  trk_ranks: SnapshotTable
-  tet_event_types: SnapshotTable
-}
-
-export type SnapshotData = {
-  texp_export: table_Export
-  tpl_players: table_Players[]
-  tse_sessions: table_Sessions[]
-  tre_results: table_Results[]
-  tpa_partners: table_Partners[]
-  ta1_player_stats: table_PlayerStats[]
-  ta2_partner_stats: table_PartnerStats[]
   tcl_clubs: table_Clubs[]
   tgr_grades: table_Grades[]
   trk_ranks: table_Ranks[]

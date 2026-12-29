@@ -23,8 +23,15 @@
 //
 //    SNAPSHOT_BASE_URL         — public address of the R2 folder holding the snapshot (ends in /):
 //                                folder rs7-bridge-tracker/ in the blob bucket
-//    SNAPSHOT_FILENAME         — the snapshot's file name, in R2 and in the app's document folder
-//    SNAPSHOT_EXP_VERSION      — the import format version this app reads (texp_export.exp_version)
+//    SNAPSHOT_DB_FILENAME      — the snapshot's SQLite file name, in R2 and in the app's document
+//                                folder (rs7-bridge-tracker exports it)
+//    SNAPSHOT_DB_VERSION       — the file format version this app reads (texp_export.exp_version)
+//    SNAPSHOT_DB_ALIAS         — the name the held file is attached under (db_attach); its tables
+//                                keep their own names (tpl_players, tre_results, ...)
+//    SNAPSHOT_DB_NEW_FILENAME  — a download is written here first, and moved over the held file
+//                                only once it has passed the check
+//    SNAPSHOT_DB_NEW_ALIAS     — the name a download is attached under while it is checked
+//    SNAPSHOT_JSON_OLD_FILENAME — the JSON snapshot earlier versions held; deleted at start
 //    SNAPSHOT_FETCH_TIMEOUT_MS — how long a download may take before it is given up
 //    SNAPSHOT_MAXBYTES         — largest snapshot file accepted
 //
@@ -102,6 +109,10 @@
 //                 to rs7-shared-native, whose defaults are the same values; DATABASE_NAME
 //                 ('rs7bridgetracker.db') and SCHEMA_STEPS (empty) added
 //                 (PLAN_move-to-rs7-shared-native-components)
+//    2026-12-30 — the snapshot is a SQLite file: SNAPSHOT_DB_FILENAME, SNAPSHOT_DB_VERSION (2),
+//                 SNAPSHOT_DB_ALIAS ('snap'), SNAPSHOT_DB_NEW_FILENAME, SNAPSHOT_DB_NEW_ALIAS,
+//                 SNAPSHOT_JSON_OLD_FILENAME; SNAPSHOT_FILENAME and SNAPSHOT_EXP_VERSION removed
+//                 (PLAN_read-the-snapshot-from-the-db)
 //==============================================================================================
 
 import type { SchemaStep } from 'rs7-shared-native/structures'
@@ -125,8 +136,12 @@ export const APP_FONTS = {
 
 export const SNAPSHOT_BASE_URL: string =
   'https://pub-13d8924a0e08436b9490bcbee03bb453.r2.dev/rs7-bridge-tracker/'
-export const SNAPSHOT_FILENAME = 'rs7-bridge-tracker-snapshot.json'
-export const SNAPSHOT_EXP_VERSION = 1
+export const SNAPSHOT_DB_FILENAME = 'rs7-bridge-tracker-snapshot.db'
+export const SNAPSHOT_DB_VERSION = 2
+export const SNAPSHOT_DB_ALIAS = 'snap'
+export const SNAPSHOT_DB_NEW_FILENAME = 'rs7-bridge-tracker-snapshot-new.db'
+export const SNAPSHOT_DB_NEW_ALIAS = 'snapnew'
+export const SNAPSHOT_JSON_OLD_FILENAME = 'rs7-bridge-tracker-snapshot.json'
 export const SNAPSHOT_FETCH_TIMEOUT_MS = 120000
 export const SNAPSHOT_MAXBYTES = 100 * 1024 * 1024
 
