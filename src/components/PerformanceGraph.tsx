@@ -29,6 +29,8 @@
 //    2026-12-29 — new (PLAN_build-the-performance-graphs)
 //    2026-12-30 — rs7-shared-native's components (My… names; MyButton for ActionButton)
 //                 (PLAN_move-to-rs7-shared-native-components)
+//    2026-12-31 — the Smooth choice is rs7-shared-native's MySelect
+//                 (PLAN_use-the-new-shared-components)
 //==============================================================================================
 
 import { useEffect, useMemo, useRef, useState } from 'react'
@@ -37,7 +39,7 @@ import { router } from 'expo-router'
 import { LineChart } from 'react-native-gifted-charts'
 
 import { MyButton } from 'rs7-shared-native/MyButton'
-import ChoicePicker from '@/components/ChoicePicker'
+import MySelect from 'rs7-shared-native/MySelect'
 import type { Choice } from '@/components/ChoiceChips'
 import ColorChip from '@/components/ColorChip'
 import LinkText from '@/components/LinkText'
@@ -105,7 +107,10 @@ const EMPTY_HEIGHT = 192
 const X_LABEL_WIDTH = 50
 const NICE_STEPS = [1, 2, 2.5, 5, 10]
 
-const SMOOTHING_CHOICES: Choice<number>[] = CHART_SMOOTHING_OPTIONS.map(n => ({ value: n, label: n === 0 ? 'Off' : `${n} sessions` }))
+//
+//  MySelect takes text values: the window goes in as text and comes back as a number (changeSmoothingText)
+//
+const SMOOTHING_CHOICES: Choice<string>[] = CHART_SMOOTHING_OPTIONS.map(n => ({ value: String(n), label: n === 0 ? 'Off' : `${n} sessions` }))
 
 export default function PerformanceGraph(props: Props) {
   const { rows, pl_plid, se_score_type, showAllPartners } = props
@@ -209,10 +214,13 @@ export default function PerformanceGraph(props: Props) {
   const partnersText = `${selectedIds.size} of ${partnerOrder.length} partner${partnerOrder.length !== 1 ? 's' : ''}`
   const hintText = isTablet ? 'tap the graph → session · tap a name → player page' : 'tap the graph → session'
   const footerText = `${sessionsText} · ${partnersText} · ${hintText}`
+  const smoothingText = String(smoothing)
   const smoothPicker = (
     <View style={styles.smoothRow}>
       <Text style={styles.smallText}>Smooth</Text>
-      <ChoicePicker label='Smooth' choices={SMOOTHING_CHOICES} selected={smoothing} onSelect={setSmoothing} />
+      <View style={styles.smoothSelect}>
+        <MySelect options={SMOOTHING_CHOICES} value={smoothingText} onChange={changeSmoothingText} />
+      </View>
     </View>
   )
   const pointerConfig = {
@@ -318,6 +326,15 @@ export default function PerformanceGraph(props: Props) {
   //----------------------------------------------------------------------------------------------
   function openTappedSession(): void {
     if (tapped !== null) openSession(tapped.se_seid, pl_plid)
+  }
+
+  //----------------------------------------------------------------------------------------------
+  //  changeSmoothingText — sets the rolling-average window from the Smooth MySelect's text value
+  //  Params:  value — the window chosen, as text
+  //----------------------------------------------------------------------------------------------
+  function changeSmoothingText(value: string): void {
+    const window = Number(value)
+    setSmoothing(window)
   }
 
   //----------------------------------------------------------------------------------------------
@@ -635,6 +652,7 @@ function openPlayer(pl_plid: number): void {
 
 const styles = StyleSheet.create({
   smoothRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  smoothSelect: { width: 130 },
   smallText: { fontFamily: APP_FONTS.regular, fontSize: TABLET_TEXT.small, color: TABLET_COLORS.muted },
   bodyText: { fontFamily: APP_FONTS.regular, fontSize: TABLET_TEXT.body, color: TABLET_COLORS.body, flexShrink: 1 },
   chips: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6 },

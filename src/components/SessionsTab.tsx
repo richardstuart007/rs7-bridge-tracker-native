@@ -16,6 +16,9 @@
 //    2026-12-29 — new (PLAN_performance-graphs step 7d)
 //    2026-12-30 — the list loads from the SQLite snapshot (useSnapshotQuery), "Loading…" until
 //                 it arrives (PLAN_read-the-snapshot-from-the-db)
+//    2026-12-31 — the several-value filters are rs7-shared-native's MySelectMulti (search on),
+//                 filtering only when isSelectionFiltering says so (selectionFilter)
+//                 (PLAN_use-the-new-shared-components)
 //==============================================================================================
 
 import { useEffect, useMemo, useState } from 'react'
@@ -24,7 +27,7 @@ import { router } from 'expo-router'
 import type { Choice } from '@/components/ChoiceChips'
 import DataTable, { type TableColumn, type TableRow } from '@/components/DataTable'
 import { TextFilterInput } from '@/components/FilterInputs'
-import MultiPicker from '@/components/MultiPicker'
+import MySelectMulti from 'rs7-shared-native/MySelectMulti'
 import Panel from '@/components/Panel'
 import TablePager, { usePager } from '@/components/TablePager'
 import SummaryBadge from '@/components/SummaryBadge'
@@ -38,6 +41,7 @@ import {
 import { formatSessionDate } from '@/format'
 import { clubChoices } from '@/lookupChoices'
 import { listSessions, type SessionListRow, type SnapshotIndex } from '@/snapshotQueries'
+import { selectionFilter } from '@/selectionFilter'
 import { useSnapshotQuery } from '@/useSnapshotQuery'
 
 const DAY_CHOICES: Choice<string>[] = DAYS_OF_WEEK.map(value => ({ value, label: value }))
@@ -56,11 +60,11 @@ export default function SessionsTab(props: Props) {
   const { snapshot } = props
 
   const [filter_se_date_from, setFilter_se_date_from] = useState('')
-  const [filter_se_day_of_week, setFilter_se_day_of_week] = useState<Set<string>>(new Set())
-  const [filter_se_tournament, setFilter_se_tournament] = useState<Set<string>>(new Set())
-  const [filter_se_score_type, setFilter_se_score_type] = useState<Set<string>>(new Set())
-  const [filter_se_is_summary, setFilter_se_is_summary] = useState<Set<string>>(new Set())
-  const [filter_se_club_nzb, setFilter_se_club_nzb] = useState<Set<string>>(new Set())
+  const [filter_se_day_of_week, setFilter_se_day_of_week] = useState<string[]>([])
+  const [filter_se_tournament, setFilter_se_tournament] = useState<string[]>([])
+  const [filter_se_score_type, setFilter_se_score_type] = useState<string[]>([])
+  const [filter_se_is_summary, setFilter_se_is_summary] = useState<string[]>([])
+  const [filter_se_club_nzb, setFilter_se_club_nzb] = useState<string[]>([])
   const [filter_se_event_name, setFilter_se_event_name] = useState('')
 
   const clubs = useMemo(() => clubChoices(snapshot), [snapshot])
@@ -68,11 +72,11 @@ export default function SessionsTab(props: Props) {
     held =>
       listSessions(held, {
         se_date_from: filter_se_date_from,
-        se_day_of_week: filter_se_day_of_week,
-        se_tournament: filter_se_tournament,
-        se_score_type: filter_se_score_type,
-        se_is_summary: filter_se_is_summary,
-        se_club_nzb: filter_se_club_nzb,
+        se_day_of_week: selectionFilter(filter_se_day_of_week, DAY_CHOICES),
+        se_tournament: selectionFilter(filter_se_tournament, TOURNAMENT_CHOICES),
+        se_score_type: selectionFilter(filter_se_score_type, SCORING_CHOICES),
+        se_is_summary: selectionFilter(filter_se_is_summary, SUMMARY_CHOICES),
+        se_club_nzb: selectionFilter(filter_se_club_nzb, clubs),
         se_event_name: filter_se_event_name
       }),
     [filter_se_date_from, filter_se_day_of_week, filter_se_tournament, filter_se_score_type, filter_se_is_summary,
@@ -98,34 +102,34 @@ export default function SessionsTab(props: Props) {
       key: 'se_day_of_week',
       heading: 'Day',
       width: 110,
-      filter: <MultiPicker label='Day' compact choices={DAY_CHOICES} selected={filter_se_day_of_week} onChange={setFilter_se_day_of_week} />
+      filter: <MySelectMulti options={DAY_CHOICES} selected={filter_se_day_of_week} onChange={setFilter_se_day_of_week} searchEnabled />
     },
     {
       key: 'se_tournament',
       heading: 'Tournament',
       width: 110,
       muted: true,
-      filter: <MultiPicker label='Tournament' compact choices={TOURNAMENT_CHOICES} selected={filter_se_tournament} onChange={setFilter_se_tournament} />
+      filter: <MySelectMulti options={TOURNAMENT_CHOICES} selected={filter_se_tournament} onChange={setFilter_se_tournament} searchEnabled />
     },
     {
       key: 'se_score_type',
       heading: 'Scoring',
       width: 90,
       muted: true,
-      filter: <MultiPicker label='Scoring' compact choices={SCORING_CHOICES} selected={filter_se_score_type} onChange={setFilter_se_score_type} />
+      filter: <MySelectMulti options={SCORING_CHOICES} selected={filter_se_score_type} onChange={setFilter_se_score_type} searchEnabled />
     },
     {
       key: 'se_is_summary',
       heading: 'Summary',
       width: 100,
-      filter: <MultiPicker label='Summary' compact choices={SUMMARY_CHOICES} selected={filter_se_is_summary} onChange={setFilter_se_is_summary} />
+      filter: <MySelectMulti options={SUMMARY_CHOICES} selected={filter_se_is_summary} onChange={setFilter_se_is_summary} searchEnabled />
     },
     {
       key: 'cl_club',
       heading: 'Club',
       width: 160,
       muted: true,
-      filter: <MultiPicker label='Club' compact choices={clubs} selected={filter_se_club_nzb} onChange={setFilter_se_club_nzb} />
+      filter: <MySelectMulti options={clubs} selected={filter_se_club_nzb} onChange={setFilter_se_club_nzb} searchEnabled />
     },
     {
       key: 'se_event_name',

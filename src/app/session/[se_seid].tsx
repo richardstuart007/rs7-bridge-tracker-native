@@ -28,6 +28,8 @@
 //    2026-12-30 — the session, its rounds and results load from the SQLite snapshot
 //                 (useSnapshotQuery), with "Loading…" until they arrive
 //                 (PLAN_read-the-snapshot-from-the-db)
+//    2026-12-31 — tablet: taps work first time with the keyboard open (SCROLL_KEYBOARD_TAPS)
+//                 (PLAN_use-the-new-shared-components)
 //==============================================================================================
 
 import { Fragment } from 'react'
@@ -43,7 +45,7 @@ import LinkText from '@/components/LinkText'
 import Panel from '@/components/Panel'
 import SessionResultsTable from '@/components/SessionResultsTable'
 import TabletHeader from '@/components/TabletHeader'
-import { APP_FONTS, BUTTON_COLOR, HIGHLIGHT_COLOR } from '@/constants'
+import { APP_FONTS, BUTTON_COLOR, HIGHLIGHT_COLOR, SCROLL_KEYBOARD_TAPS } from '@/constants'
 import { formatScoreValue, formatSessionDate } from '@/format'
 import { useLayout } from '@/layoutContext'
 import { useSnapshot } from '@/snapshotContext'
@@ -144,7 +146,7 @@ export default function SessionScreen() {
 
   if (isTablet) {
     return (
-      <MyScreenScroll gap={12}>
+      <MyScreenScroll gap={12} keyboardShouldPersistTaps={SCROLL_KEYBOARD_TAPS}>
         <TabletHeader snapshot={snapshot} />
         <Panel heading={session.se_event_name}>
           {detailTexts}

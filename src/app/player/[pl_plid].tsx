@@ -38,6 +38,9 @@
 //                 snapshot (useSnapshotQuery), each with "Loading…" until it arrives; Partners'
 //                 starting scoring type comes from the History loaded
 //                 (PLAN_read-the-snapshot-from-the-db)
+//    2026-12-31 — taps work first time with the keyboard open (SCROLL_KEYBOARD_TAPS); tablet
+//                 "Player summary" is a collapsible MyListBox in the tablet colours (was
+//                 FoldBox) (PLAN_use-the-new-shared-components)
 //==============================================================================================
 
 import { useState } from 'react'
@@ -47,7 +50,6 @@ import { router, useLocalSearchParams } from 'expo-router'
 import { MyButton } from 'rs7-shared-native/MyButton'
 import { ScoreTypeChips, SortChips, type Choice } from '@/components/ChoiceChips'
 import DataTable, { type TableColumn, type TableRow } from '@/components/DataTable'
-import FoldBox from '@/components/FoldBox'
 import HistoryWithGraph from '@/components/HistoryWithGraph'
 import InfoBox from '@/components/InfoBox'
 import MyListBox from 'rs7-shared-native/MyListBox'
@@ -65,6 +67,7 @@ import {
   CONSISTENCY_MIN_SESSIONS,
   HISTORY_PAGE_SIZE,
   SCORING_TYPES,
+  SCROLL_KEYBOARD_TAPS,
   STATS_GROUP_ALL,
   STATS_PERIOD_ALL,
   TOURNAMENT_GROUPS
@@ -207,7 +210,7 @@ export default function PlayerScreen() {
 
   if (isTablet) {
     return (
-      <MyScreenScroll gap={12}>
+      <MyScreenScroll gap={12} keyboardShouldPersistTaps={SCROLL_KEYBOARD_TAPS}>
         <TabletHeader snapshot={snapshot} />
         <Panel>
           <View style={styles.nameRow}>
@@ -216,7 +219,15 @@ export default function PlayerScreen() {
           </View>
           {showNzb && <Text style={styles.nzb}>{nzbText}</Text>}
         </Panel>
-        <FoldBox title='Player summary'>{summaryTexts}</FoldBox>
+        <MyListBox
+          heading='Player summary'
+          collapsible
+          borderColor={TABLET_COLORS.border}
+          backgroundColor={TABLET_COLORS.panelBack}
+          headingColor={TABLET_COLORS.text}
+        >
+          <View style={styles.summaryLines}>{summaryTexts}</View>
+        </MyListBox>
         <SectionTabs choices={TABLET_SECTIONS} selected={tabletSection} onSelect={selectTabletSection} />
         {showHistoryLoading && <InfoBox title='Loading…' />}
         {showHistoryRows && <HistoryWithGraph rows={historyRows} pl_plid={pl_plid} showPartner />}
@@ -244,7 +255,7 @@ export default function PlayerScreen() {
   }
 
   return (
-    <MyScreenScroll gap={12}>
+    <MyScreenScroll gap={12} keyboardShouldPersistTaps={SCROLL_KEYBOARD_TAPS}>
       <InfoBox title={player.pl_name} lines={summaryLines} right={<StarButton pl_plid={pl_plid} />} />
       <SectionTabs choices={SECTIONS} selected={section} onSelect={setSection} />
       {showHistoryLoading && <InfoBox title='Loading…' />}
@@ -495,6 +506,7 @@ const styles = StyleSheet.create({
   nameRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   name: { fontFamily: APP_FONTS.bold, fontSize: TABLET_TEXT.title, color: TABLET_COLORS.text },
   nzb: { fontFamily: APP_FONTS.regular, fontSize: TABLET_TEXT.small, color: TABLET_COLORS.muted, marginTop: 2 },
+  summaryLines: { gap: 2 },
   summaryText: { fontFamily: APP_FONTS.regular, fontSize: TABLET_TEXT.body, color: TABLET_COLORS.body },
   consistency: { fontFamily: APP_FONTS.bold, fontSize: TABLET_TEXT.small }
 })

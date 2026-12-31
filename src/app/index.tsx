@@ -28,6 +28,8 @@
 //    2026-12-30 — the lists load from the SQLite snapshot (useSnapshotQuery), Latest events
 //                 shows "Loading…" until they arrive; the box's counts come from the snapshot
 //                 (PLAN_read-the-snapshot-from-the-db)
+//    2026-12-31 — taps work first time with the keyboard open (SCROLL_KEYBOARD_TAPS)
+//                 (PLAN_use-the-new-shared-components)
 //==============================================================================================
 
 import { useEffect, useState } from 'react'
@@ -55,6 +57,7 @@ import {
   HOME_LATEST_SESSIONS_LIMIT,
   LAYOUT_SETTINGS,
   PLAYER_SEARCH_MIN_CHARS,
+  SCROLL_KEYBOARD_TAPS,
   TEST_BUILD
 } from '@/constants'
 import { formatRecentForm, formatSessionDate } from '@/format'
@@ -142,7 +145,7 @@ export default function HomeScreen() {
   )
 
   return (
-    <MyScreenScroll gap={12}>
+    <MyScreenScroll gap={12} keyboardShouldPersistTaps={SCROLL_KEYBOARD_TAPS}>
       {showUpdateBanner && <MyUpdateBanner latestVersion={bannerVersion} onPress={openUpdate} />}
       {resultsUpTo}
       {hasSnapshot && <SectionTabs choices={tabs} selected={shownTab} onSelect={setTab} />}

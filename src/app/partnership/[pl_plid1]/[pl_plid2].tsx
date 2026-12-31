@@ -28,6 +28,8 @@
 //                 (PLAN_move-to-rs7-shared-native-components)
 //    2026-12-30 — the pair and its History load from the SQLite snapshot (useSnapshotQuery),
 //                 with "Loading…" until they arrive (PLAN_read-the-snapshot-from-the-db)
+//    2026-12-31 — taps work first time with the keyboard open (SCROLL_KEYBOARD_TAPS)
+//                 (PLAN_use-the-new-shared-components)
 //==============================================================================================
 
 import { useState } from 'react'
@@ -44,7 +46,7 @@ import MyScreenScroll from 'rs7-shared-native/MyScreenScroll'
 import SectionTabs from '@/components/SectionTabs'
 import StatsList, { type StatsLine } from '@/components/StatsList'
 import TabletHeader from '@/components/TabletHeader'
-import { APP_FONTS, STATS_GROUP_ALL, STATS_PERIOD_ALL } from '@/constants'
+import { APP_FONTS, SCROLL_KEYBOARD_TAPS, STATS_GROUP_ALL, STATS_PERIOD_ALL } from '@/constants'
 import { formatScoreValue, formatStatsDetail, formatStatsTitle } from '@/format'
 import { useLayout } from '@/layoutContext'
 import { useSnapshot } from '@/snapshotContext'
@@ -113,7 +115,7 @@ export default function PartnershipScreen() {
 
   if (isTablet) {
     return (
-      <MyScreenScroll gap={12}>
+      <MyScreenScroll gap={12} keyboardShouldPersistTaps={SCROLL_KEYBOARD_TAPS}>
         <TabletHeader snapshot={snapshot} />
         <Panel>
           <View style={styles.names}>
@@ -130,7 +132,7 @@ export default function PartnershipScreen() {
   }
 
   return (
-    <MyScreenScroll gap={12}>
+    <MyScreenScroll gap={12} keyboardShouldPersistTaps={SCROLL_KEYBOARD_TAPS}>
       <InfoBox title={title} lines={headingLines} />
       <MyListBox heading='Players'>
         {players.map(player => (

@@ -24,6 +24,9 @@
 //                 (PLAN_move-to-rs7-shared-native-components)
 //    2026-12-30 — the list loads from the SQLite snapshot (useSnapshotQuery), "Loading…" until
 //                 it arrives (PLAN_read-the-snapshot-from-the-db)
+//    2026-12-31 — the several-value filters are rs7-shared-native's MySelectMulti (search on),
+//                 filtering only when isSelectionFiltering says so (selectionFilter)
+//                 (PLAN_use-the-new-shared-components)
 //==============================================================================================
 
 import { useEffect, useMemo, useState } from 'react'
@@ -39,7 +42,8 @@ import DataTable, { type TableColumn, type TableRow } from '@/components/DataTab
 import { NumberInput, TextFilterInput } from '@/components/FilterInputs'
 import FilterPanel from '@/components/FilterPanel'
 import LinkText from '@/components/LinkText'
-import MultiPicker from '@/components/MultiPicker'
+import { isSelectionFiltering } from 'rs7-shared-native/isSelectionFiltering'
+import MySelectMulti from 'rs7-shared-native/MySelectMulti'
 import Panel from '@/components/Panel'
 import StarButton from '@/components/StarButton'
 import TablePager, { usePager } from '@/components/TablePager'
@@ -49,6 +53,7 @@ import { useLayout } from '@/layoutContext'
 import { clubChoices, gradeChoices, rankChoices } from '@/lookupChoices'
 import { useMyPlayers } from '@/myPlayersContext'
 import { listPlayers, type PlayerListRow, type SnapshotIndex } from '@/snapshotQueries'
+import { selectionFilter } from '@/selectionFilter'
 import { useSnapshotQuery } from '@/useSnapshotQuery'
 
 type Props = {
@@ -66,9 +71,9 @@ export default function PlayersTab(props: Props) {
   const [shownCount, setShownCount] = useState(HISTORY_PAGE_SIZE)
   const [filter_pl_name, setFilter_pl_name] = useState('')
   const [filter_pl_player_nzb, setFilter_pl_player_nzb] = useState('')
-  const [filter_pl_rank, setFilter_pl_rank] = useState<Set<string>>(new Set())
-  const [filter_pl_grade, setFilter_pl_grade] = useState<Set<string>>(new Set())
-  const [filter_pl_club_nzb, setFilter_pl_club_nzb] = useState<Set<string>>(new Set())
+  const [filter_pl_rank, setFilter_pl_rank] = useState<string[]>([])
+  const [filter_pl_grade, setFilter_pl_grade] = useState<string[]>([])
+  const [filter_pl_club_nzb, setFilter_pl_club_nzb] = useState<string[]>([])
   const [filter_pl_rating_min, setFilter_pl_rating_min] = useState('')
   const [filter_pl_a_points_min, setFilter_pl_a_points_min] = useState('')
   const [filter_a1_sessions_min, setFilter_a1_sessions_min] = useState('')
@@ -91,9 +96,9 @@ export default function PlayersTab(props: Props) {
       listPlayers(held, {
         pl_name: filter_pl_name,
         pl_player_nzb: filter_pl_player_nzb,
-        pl_rank: filter_pl_rank,
-        pl_grade: filter_pl_grade,
-        pl_club_nzb: filter_pl_club_nzb,
+        pl_rank: selectionFilter(filter_pl_rank, ranks),
+        pl_grade: selectionFilter(filter_pl_grade, grades),
+        pl_club_nzb: selectionFilter(filter_pl_club_nzb, clubs),
         pl_rating_min: filter_pl_rating_min,
         pl_a_points_min: filter_pl_a_points_min,
         a1_sessions_min: filter_a1_sessions_min,
@@ -112,9 +117,9 @@ export default function PlayersTab(props: Props) {
   const activeCount = [
     filter_pl_name.trim() !== '',
     filter_pl_player_nzb.trim() !== '',
-    filter_pl_rank.size > 0,
-    filter_pl_grade.size > 0,
-    filter_pl_club_nzb.size > 0,
+    isSelectionFiltering(filter_pl_rank, ranks.length),
+    isSelectionFiltering(filter_pl_grade, grades.length),
+    isSelectionFiltering(filter_pl_club_nzb, clubs.length),
     filter_pl_rating_min.trim() !== '',
     filter_pl_a_points_min.trim() !== '',
     filter_a1_sessions_min.trim() !== '',
@@ -152,14 +157,14 @@ export default function PlayersTab(props: Props) {
         </View>
       )
     },
-    { key: 'pl_rank', heading: 'Rank', width: 110, filter: <MultiPicker label='Rank' compact choices={ranks} selected={filter_pl_rank} onChange={setFilter_pl_rank} /> },
-    { key: 'pl_grade', heading: 'Grade', width: 100, filter: <MultiPicker label='Grade' compact choices={grades} selected={filter_pl_grade} onChange={setFilter_pl_grade} /> },
+    { key: 'pl_rank', heading: 'Rank', width: 110, filter: <MySelectMulti options={ranks} selected={filter_pl_rank} onChange={setFilter_pl_rank} searchEnabled /> },
+    { key: 'pl_grade', heading: 'Grade', width: 100, filter: <MySelectMulti options={grades} selected={filter_pl_grade} onChange={setFilter_pl_grade} searchEnabled /> },
     {
       key: 'cl_club',
       heading: 'Club',
       width: 150,
       muted: true,
-      filter: <MultiPicker label='Club' compact choices={clubs} selected={filter_pl_club_nzb} onChange={setFilter_pl_club_nzb} />
+      filter: <MySelectMulti options={clubs} selected={filter_pl_club_nzb} onChange={setFilter_pl_club_nzb} searchEnabled />
     },
     {
       key: 'pl_rating',
@@ -202,9 +207,9 @@ export default function PlayersTab(props: Props) {
         <TextFilterInput label='Name' value={filter_pl_name} onChangeText={setFilter_pl_name} placeholder='Any part of the name' />
         <NumberInput label='NZ number' value={filter_pl_player_nzb} onChangeText={setFilter_pl_player_nzb} />
         <ChoiceChips choices={MEMBERS_ONLY_CHOICES} selected={membersOnlyValue} onSelect={value => setFilter_members_only(value === 'yes')} />
-        <MultiPicker label='Rank' choices={ranks} selected={filter_pl_rank} onChange={setFilter_pl_rank} />
-        <MultiPicker label='Grade' choices={grades} selected={filter_pl_grade} onChange={setFilter_pl_grade} />
-        <MultiPicker label='Club' choices={clubs} selected={filter_pl_club_nzb} onChange={setFilter_pl_club_nzb} />
+        <MySelectMulti label='Rank' options={ranks} selected={filter_pl_rank} onChange={setFilter_pl_rank} searchEnabled />
+        <MySelectMulti label='Grade' options={grades} selected={filter_pl_grade} onChange={setFilter_pl_grade} searchEnabled />
+        <MySelectMulti label='Club' options={clubs} selected={filter_pl_club_nzb} onChange={setFilter_pl_club_nzb} searchEnabled />
       </FilterPanel>
       {isLoading && <MyListRow title='Loading…' detail='Reading the downloaded results.' />}
       {isEmpty && <MyListRow title='No players' detail='No player matches the filters.' />}
@@ -221,9 +226,9 @@ export default function PlayersTab(props: Props) {
   function clearFilters(): void {
     setFilter_pl_name('')
     setFilter_pl_player_nzb('')
-    setFilter_pl_rank(new Set())
-    setFilter_pl_grade(new Set())
-    setFilter_pl_club_nzb(new Set())
+    setFilter_pl_rank([])
+    setFilter_pl_grade([])
+    setFilter_pl_club_nzb([])
     setFilter_pl_rating_min('')
     setFilter_pl_a_points_min('')
     setFilter_a1_sessions_min('')

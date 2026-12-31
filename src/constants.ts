@@ -10,8 +10,8 @@
 //                         default is the same, so it isn't passed), used for borders
 //    BOX_TITLE_COLOR    — clearer dark green: a heading, as MyListBox's
 //    APP_PALE_COLOR     — pale green: a picker's list, as MyListBox's background
-//    HIGHLIGHT_COLOR    — pale blue: a highlighted row (the player's own pair on a session; a
-//                         picker's chosen values), passed as MyListRow's backgroundColor
+//    HIGHLIGHT_COLOR    — pale blue: a highlighted row (the player's own pair on a session),
+//                         passed as MyListRow's backgroundColor; InfoBox's background
 //    BUTTON_COLOR       — dark blue: the chosen tab or choice (MyTab activeColor), InfoBox
 //
 //    DATABASE_NAME      — the SQLite file in the app's storage (rs7-shared-native's db_start)
@@ -20,6 +20,9 @@
 //    APP_FONTS          — the app's own font, Source Sans 3, loaded in _layout.tsx: regular, bold
 //                         and bold italic. One family per style, so never combine them with
 //                         fontWeight or fontStyle
+//    SCROLL_KEYBOARD_TAPS — MyScreenScroll's keyboardShouldPersistTaps on screens with an input:
+//                         'handled', so a tap on a button or result works first time with the
+//                         keyboard open (rs7-shared-native's guide)
 //
 //    SNAPSHOT_BASE_URL         — public address of the R2 folder holding the snapshot (ends in /):
 //                                folder rs7-bridge-tracker/ in the blob bucket
@@ -113,6 +116,8 @@
 //                 SNAPSHOT_DB_ALIAS ('snap'), SNAPSHOT_DB_NEW_FILENAME, SNAPSHOT_DB_NEW_ALIAS,
 //                 SNAPSHOT_JSON_OLD_FILENAME; SNAPSHOT_FILENAME and SNAPSHOT_EXP_VERSION removed
 //                 (PLAN_read-the-snapshot-from-the-db)
+//    2026-12-31 — SCROLL_KEYBOARD_TAPS ('handled'); the pickers that used APP_BAR_COLOR and
+//                 HIGHLIGHT_COLOR are gone (PLAN_use-the-new-shared-components)
 //==============================================================================================
 
 import type { SchemaStep } from 'rs7-shared-native/structures'
@@ -127,6 +132,7 @@ export const BUTTON_COLOR = '#1d4ed8'
 
 export const DATABASE_NAME = 'rs7bridgetracker.db'
 export const SCHEMA_STEPS: SchemaStep[] = []
+export const SCROLL_KEYBOARD_TAPS = 'handled'
 
 export const APP_FONTS = {
   regular: 'SourceSans3_400Regular',

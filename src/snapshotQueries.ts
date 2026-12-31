@@ -58,6 +58,8 @@
 //                 same name, parameters and rows; buildSnapshotIndex replaced by
 //                 loadSnapshotIndex (only texp_export, the lookups and two counts are held);
 //                 playerByPlid and sessionBySeid new (PLAN_read-the-snapshot-from-the-db)
+//    2026-12-31 — the several-value filters are string[] (MySelectMulti), empty still meaning no
+//                 filter (PLAN_use-the-new-shared-components)
 //==============================================================================================
 
 import { table_count } from 'rs7-shared-native/table_count'
@@ -131,16 +133,16 @@ export type HistoryRow = {
 }
 
 //
-//  History filters (web ResultsHistory): an empty Set or FILTER_ALL means no filter
+//  History filters (web ResultsHistory): an empty list or FILTER_ALL means no filter
 //
 export type HistoryFilters = {
   se_date_from: string
   se_day_of_week: string
-  partner_plid: Set<string>
+  partner_plid: string[]
   se_event_name: string
-  se_club_nzb: Set<string>
-  se_tournament: Set<string>
-  se_event_type: Set<string>
+  se_club_nzb: string[]
+  se_tournament: string[]
+  se_event_type: string[]
   se_is_summary: string
   se_score_type: string
 }
@@ -161,14 +163,14 @@ export type PartnerRow = {
 
 //
 //  Players list filters (web /api/admin/players): text and number boxes are '' when unused;
-//  an empty Set means no filter
+//  an empty list means no filter
 //
 export type PlayerListFilters = {
   pl_name: string
   pl_player_nzb: string
-  pl_rank: Set<string>
-  pl_grade: Set<string>
-  pl_club_nzb: Set<string>
+  pl_rank: string[]
+  pl_grade: string[]
+  pl_club_nzb: string[]
   pl_rating_min: string
   pl_a_points_min: string
   a1_sessions_min: string
@@ -196,8 +198,8 @@ export type RankingChoice = {
 export type RankPlayersFilters = {
   pl_name: string
   pl_player_nzb: string
-  pl_grade: Set<string>
-  pl_club_nzb: Set<string>
+  pl_grade: string[]
+  pl_club_nzb: string[]
   myPlids: Set<number> | null
 }
 
@@ -240,16 +242,16 @@ export type SessionResultRow = {
 }
 
 //
-//  Sessions list filters (web getSessionsPaged): text boxes are '' when unused; an empty Set
+//  Sessions list filters (web getSessionsPaged): text boxes are '' when unused; an empty list
 //  means no filter
 //
 export type SessionListFilters = {
   se_date_from: string
-  se_day_of_week: Set<string>
-  se_tournament: Set<string>
-  se_score_type: Set<string>
-  se_is_summary: Set<string>
-  se_club_nzb: Set<string>
+  se_day_of_week: string[]
+  se_tournament: string[]
+  se_score_type: string[]
+  se_is_summary: string[]
+  se_club_nzb: string[]
   se_event_name: string
 }
 
@@ -468,11 +470,11 @@ export function filterHistory(rows: HistoryRow[], filters: HistoryFilters): Hist
     const passes =
       (filters.se_date_from === '' || session.se_date.slice(0, 10) >= filters.se_date_from) &&
       (filters.se_day_of_week === FILTER_ALL || session.se_day_of_week === filters.se_day_of_week) &&
-      (filters.partner_plid.size === 0 || filters.partner_plid.has(partnerPlid)) &&
+      (filters.partner_plid.length === 0 || filters.partner_plid.includes(partnerPlid)) &&
       (eventText === '' || (session.se_event_name ?? '').toLowerCase().includes(eventText)) &&
-      (filters.se_club_nzb.size === 0 || filters.se_club_nzb.has(String(session.se_club_nzb))) &&
-      (filters.se_tournament.size === 0 || filters.se_tournament.has(group)) &&
-      (filters.se_event_type.size === 0 || filters.se_event_type.has(session.se_event_type)) &&
+      (filters.se_club_nzb.length === 0 || filters.se_club_nzb.includes(String(session.se_club_nzb))) &&
+      (filters.se_tournament.length === 0 || filters.se_tournament.includes(group)) &&
+      (filters.se_event_type.length === 0 || filters.se_event_type.includes(session.se_event_type)) &&
       (filters.se_is_summary === FILTER_ALL ||
         (filters.se_is_summary === HISTORY_SUMMARY_ONLY ? session.se_is_summary === true : session.se_is_summary !== true)) &&
       (filters.se_score_type === FILTER_ALL || session.se_score_type === filters.se_score_type)
@@ -686,20 +688,20 @@ export async function listSessions(index: SnapshotIndex, filters: SessionListFil
   const conditions: string[] = []
   const eventText = filters.se_event_name.trim()
   const dateFrom = filters.se_date_from.trim()
-  const summaryOnly = filters.se_is_summary.size === 1 && filters.se_is_summary.has(HISTORY_SUMMARY_ONLY)
-  const sessionsOnly = filters.se_is_summary.size === 1 && !filters.se_is_summary.has(HISTORY_SUMMARY_ONLY)
+  const summaryOnly = filters.se_is_summary.length === 1 && filters.se_is_summary.includes(HISTORY_SUMMARY_ONLY)
+  const sessionsOnly = filters.se_is_summary.length === 1 && !filters.se_is_summary.includes(HISTORY_SUMMARY_ONLY)
   if (dateFrom !== '') conditions.push(`SUBSTR(se_date, 1, 10) >= ${addParam(params, dateFrom)}`)
-  if (filters.se_day_of_week.size > 0) conditions.push(`se_day_of_week IN ${addList(params, [...filters.se_day_of_week])}`)
+  if (filters.se_day_of_week.length > 0) conditions.push(`se_day_of_week IN ${addList(params, [...filters.se_day_of_week])}`)
   //
   //  The tournament group is the last letter of se_tournament (web: RIGHT(se_tournament, 1))
   //
-  if (filters.se_tournament.size > 0) {
+  if (filters.se_tournament.length > 0) {
     conditions.push(`UPPER(SUBSTR(COALESCE(se_tournament, ''), -1)) IN ${addList(params, [...filters.se_tournament])}`)
   }
-  if (filters.se_score_type.size > 0) conditions.push(`se_score_type IN ${addList(params, [...filters.se_score_type])}`)
+  if (filters.se_score_type.length > 0) conditions.push(`se_score_type IN ${addList(params, [...filters.se_score_type])}`)
   if (summaryOnly) conditions.push('se_is_summary = 1')
   if (sessionsOnly) conditions.push('se_is_summary IS NOT 1')
-  if (filters.se_club_nzb.size > 0) conditions.push(`se_club_nzb IN ${addList(params, [...filters.se_club_nzb].map(Number))}`)
+  if (filters.se_club_nzb.length > 0) conditions.push(`se_club_nzb IN ${addList(params, [...filters.se_club_nzb].map(Number))}`)
   if (eventText !== '') conditions.push(`se_event_name LIKE ${addParam(params, containsPattern(eventText))} ESCAPE '\\'`)
   const fetched = await table_query({
     caller: CALLER,
@@ -736,9 +738,9 @@ export async function listPlayers(index: SnapshotIndex, filters: PlayerListFilte
   if (nameText !== '') conditions.push(`pl_name LIKE ${addParam(params, containsPattern(nameText))} ESCAPE '\\'`)
   if (nzbText !== '') conditions.push(`CAST(pl_player_nzb AS TEXT) LIKE ${addParam(params, containsPattern(nzbText))} ESCAPE '\\'`)
   if (filters.members_only) conditions.push('pl_player_nzb > 0')
-  if (filters.pl_rank.size > 0) conditions.push(`${rankChoiceSql(params, 'pl_rank')} IN ${addList(params, [...filters.pl_rank])}`)
-  if (filters.pl_grade.size > 0) conditions.push(`pl_grade IN ${addList(params, [...filters.pl_grade])}`)
-  if (filters.pl_club_nzb.size > 0) conditions.push(`pl_club_nzb IN ${addList(params, [...filters.pl_club_nzb].map(Number))}`)
+  if (filters.pl_rank.length > 0) conditions.push(`${rankChoiceSql(params, 'pl_rank')} IN ${addList(params, [...filters.pl_rank])}`)
+  if (filters.pl_grade.length > 0) conditions.push(`pl_grade IN ${addList(params, [...filters.pl_grade])}`)
+  if (filters.pl_club_nzb.length > 0) conditions.push(`pl_club_nzb IN ${addList(params, [...filters.pl_club_nzb].map(Number))}`)
   if (ratingMin !== null) conditions.push(`pl_rating >= ${addParam(params, ratingMin)}`)
   if (aPointsMin !== null) conditions.push(`pl_a_points >= ${addParam(params, aPointsMin)}`)
   const having = sessionsMin === null ? '' : `HAVING COALESCE(SUM(a1_sessions), 0) >= ${addParam(params, sessionsMin)}`
@@ -785,8 +787,8 @@ export async function rankPlayers(index: SnapshotIndex, choice: RankingChoice, f
   const nzbText = filters.pl_player_nzb.trim()
   if (nameText !== '') conditions.push(`pl_name LIKE ${addParam(params, containsPattern(nameText))} ESCAPE '\\'`)
   if (nzbText !== '') conditions.push(`CAST(pl_player_nzb AS TEXT) LIKE ${addParam(params, containsPattern(nzbText))} ESCAPE '\\'`)
-  if (filters.pl_grade.size > 0) conditions.push(`pl_grade IN ${addList(params, [...filters.pl_grade])}`)
-  if (filters.pl_club_nzb.size > 0) conditions.push(`pl_club_nzb IN ${addList(params, [...filters.pl_club_nzb].map(Number))}`)
+  if (filters.pl_grade.length > 0) conditions.push(`pl_grade IN ${addList(params, [...filters.pl_grade])}`)
+  if (filters.pl_club_nzb.length > 0) conditions.push(`pl_club_nzb IN ${addList(params, [...filters.pl_club_nzb].map(Number))}`)
   if (filters.myPlids !== null) conditions.push(`pl_plid IN ${addList(params, [...filters.myPlids])}`)
   const fetched = await table_query({
     caller: CALLER,

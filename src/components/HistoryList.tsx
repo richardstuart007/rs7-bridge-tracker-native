@@ -33,21 +33,24 @@
 //                 shares them (PLAN_build-the-performance-graphs)
 //    2026-12-30 — rs7-shared-native's components (My… names; MyButton for ActionButton)
 //                 (PLAN_move-to-rs7-shared-native-components)
+//    2026-12-31 — the dropdowns are rs7-shared-native's MySelect and MySelectMulti (search on);
+//                 the Partner, Club and Event type choices come from useHistoryFilters
+//                 (PLAN_use-the-new-shared-components)
 //==============================================================================================
 
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { router } from 'expo-router'
 
 import { MyButton } from 'rs7-shared-native/MyButton'
 import ChoiceChips, { SCORE_TYPE_CHOICES_WITH_ALL, ScoreTypeChips, type Choice } from '@/components/ChoiceChips'
-import ChoicePicker from '@/components/ChoicePicker'
 import DataTable, { type TableColumn, type TableRow } from '@/components/DataTable'
 import { TextFilterInput } from '@/components/FilterInputs'
 import FilterPanel from '@/components/FilterPanel'
 import LinkText from '@/components/LinkText'
 import MyListBox from 'rs7-shared-native/MyListBox'
 import MyListRow from 'rs7-shared-native/MyListRow'
-import MultiPicker from '@/components/MultiPicker'
+import MySelect from 'rs7-shared-native/MySelect'
+import MySelectMulti from 'rs7-shared-native/MySelectMulti'
 import Panel from '@/components/Panel'
 import SummaryBadge from '@/components/SummaryBadge'
 import TablePager, { usePager } from '@/components/TablePager'
@@ -119,7 +122,6 @@ export default function HistoryList(props: Props) {
   }, [filter_se_date_from, filter_se_day_of_week, filter_partner_plid, filter_se_event_name, filter_se_club_nzb,
     filter_se_tournament, filter_se_event_type, filter_se_is_summary, filter_se_score_type])
 
-  const choices = useMemo(() => historyChoices(rows), [rows])
   const pager = usePager(filteredRows)
 
   const heading = activeCount > 0 ? `History · ${filteredRows.length} of ${rows.length} sessions` : `History · ${rows.length} sessions`
@@ -140,7 +142,7 @@ export default function HistoryList(props: Props) {
           key: 'partner',
           heading: 'Partner',
           width: 160,
-          filter: <MultiPicker label='Partner' compact choices={choices.partners} selected={filter_partner_plid} onChange={setFilter_partner_plid} />
+          filter: <MySelectMulti options={history.choices.partners} selected={filter_partner_plid} onChange={setFilter_partner_plid} searchEnabled />
         }
       ]
     : []
@@ -155,7 +157,7 @@ export default function HistoryList(props: Props) {
       key: 'se_day_of_week',
       heading: 'Day',
       width: 100,
-      filter: <ChoicePicker label='Day' choices={DAY_CHOICES} selected={filter_se_day_of_week} onSelect={setFilter_se_day_of_week} />
+      filter: <MySelect options={DAY_CHOICES} value={filter_se_day_of_week} onChange={setFilter_se_day_of_week} />
     },
     ...partnerColumns,
     {
@@ -170,31 +172,31 @@ export default function HistoryList(props: Props) {
       heading: 'Club',
       width: 140,
       muted: true,
-      filter: <MultiPicker label='Club' compact choices={choices.clubs} selected={filter_se_club_nzb} onChange={setFilter_se_club_nzb} />
+      filter: <MySelectMulti options={history.choices.clubs} selected={filter_se_club_nzb} onChange={setFilter_se_club_nzb} searchEnabled />
     },
     {
       key: 'se_tournament',
       heading: 'Tournament',
       width: 110,
-      filter: <MultiPicker label='Tournament' compact choices={TOURNAMENT_CHOICES} selected={filter_se_tournament} onChange={setFilter_se_tournament} />
+      filter: <MySelectMulti options={TOURNAMENT_CHOICES} selected={filter_se_tournament} onChange={setFilter_se_tournament} searchEnabled />
     },
     {
       key: 'se_event_type',
       heading: 'Event Type',
       width: 120,
-      filter: <MultiPicker label='Event type' compact choices={choices.eventTypes} selected={filter_se_event_type} onChange={setFilter_se_event_type} />
+      filter: <MySelectMulti options={history.choices.eventTypes} selected={filter_se_event_type} onChange={setFilter_se_event_type} searchEnabled />
     },
     {
       key: 'se_score_type',
       heading: 'Scoring',
       width: 90,
-      filter: <ChoicePicker label='Scoring' choices={SCORE_TYPE_CHOICES_WITH_ALL} selected={filter_se_score_type} onSelect={setFilter_se_score_type} />
+      filter: <MySelect options={SCORE_TYPE_CHOICES_WITH_ALL} value={filter_se_score_type} onChange={setFilter_se_score_type} />
     },
     {
       key: 'se_is_summary',
       heading: 'Summary',
       width: 110,
-      filter: <ChoicePicker label='Show' choices={SUMMARY_CHOICES} selected={filter_se_is_summary} onSelect={setFilter_se_is_summary} />
+      filter: <MySelect options={SUMMARY_CHOICES} value={filter_se_is_summary} onChange={setFilter_se_is_summary} />
     },
     { key: 'place', heading: 'Place', width: 80, align: 'right' },
     { key: 're_score_value', heading: 'Score', width: 90, align: 'right', bold: true }
@@ -215,11 +217,11 @@ export default function HistoryList(props: Props) {
       <FilterPanel activeCount={activeCount} onClear={clearFilters}>
         <TextFilterInput label='From date' value={filter_se_date_from} onChangeText={setFilter_se_date_from} placeholder='YYYY-MM-DD' />
         <ChoiceChips label='Day' choices={DAY_CHOICES} selected={filter_se_day_of_week} onSelect={setFilter_se_day_of_week} />
-        {showPartner && <MultiPicker label='Partner' choices={choices.partners} selected={filter_partner_plid} onChange={setFilter_partner_plid} />}
+        {showPartner && <MySelectMulti label='Partner' options={history.choices.partners} selected={filter_partner_plid} onChange={setFilter_partner_plid} searchEnabled />}
         <TextFilterInput label='Event' value={filter_se_event_name} onChangeText={setFilter_se_event_name} placeholder='Any part of the name' />
-        <MultiPicker label='Club' choices={choices.clubs} selected={filter_se_club_nzb} onChange={setFilter_se_club_nzb} />
-        <MultiPicker label='Tournament' choices={TOURNAMENT_CHOICES} selected={filter_se_tournament} onChange={setFilter_se_tournament} />
-        <MultiPicker label='Event type' choices={choices.eventTypes} selected={filter_se_event_type} onChange={setFilter_se_event_type} />
+        <MySelectMulti label='Club' options={history.choices.clubs} selected={filter_se_club_nzb} onChange={setFilter_se_club_nzb} searchEnabled />
+        <MySelectMulti label='Tournament' options={TOURNAMENT_CHOICES} selected={filter_se_tournament} onChange={setFilter_se_tournament} searchEnabled />
+        <MySelectMulti label='Event type' options={history.choices.eventTypes} selected={filter_se_event_type} onChange={setFilter_se_event_type} searchEnabled />
         <ChoiceChips label='Show' choices={SUMMARY_CHOICES} selected={filter_se_is_summary} onSelect={setFilter_se_is_summary} />
         <ScoreTypeChips selected={filter_se_score_type} onSelect={setFilter_se_score_type} withAll />
       </FilterPanel>
@@ -239,34 +241,6 @@ export default function HistoryList(props: Props) {
     history.clearFilters()
     setShownCount(HISTORY_PAGE_SIZE)
   }
-}
-
-//----------------------------------------------------------------------------------------------
-//  historyChoices — the Partner, Club and Event type choices that occur in the rows, A–Z
-//  Params:  rows — the History rows
-//  Returns: { partners, clubs, eventTypes }
-//----------------------------------------------------------------------------------------------
-function historyChoices(rows: HistoryRow[]): { partners: Choice<string>[]; clubs: Choice<string>[]; eventTypes: Choice<string>[] } {
-  const partners = new Map<string, string>()
-  const clubs = new Map<string, string>()
-  const eventTypes = new Map<string, string>()
-  for (const row of rows) {
-    if (row.partner !== null) partners.set(String(row.partner.pl_plid), row.partner.pl_name)
-    clubs.set(String(row.session.se_club_nzb), row.cl_club || String(row.session.se_club_nzb))
-    if (row.session.se_event_type) eventTypes.set(row.session.se_event_type, row.session.se_event_type)
-  }
-  const choices = { partners: sortedChoices(partners), clubs: sortedChoices(clubs), eventTypes: sortedChoices(eventTypes) }
-  return choices
-}
-
-//----------------------------------------------------------------------------------------------
-//  sortedChoices — a value → text map as choices, by text A–Z
-//  Params:  map — the values and their text
-//  Returns: the choices
-//----------------------------------------------------------------------------------------------
-function sortedChoices(map: Map<string, string>): Choice<string>[] {
-  const choices = [...map.entries()].map(([value, label]) => ({ value, label })).sort((a, b) => a.label.localeCompare(b.label))
-  return choices
 }
 
 //----------------------------------------------------------------------------------------------
