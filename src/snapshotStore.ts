@@ -35,6 +35,9 @@
 //    2026-12-30 — the snapshot is a SQLite file: loadStoredSnapshot became attachStoredSnapshot;
 //                 saveDownloadedSnapshot downloads, checks and swaps the file itself; the old
 //                 JSON file is deleted (PLAN_read-the-snapshot-from-the-db)
+//    2027-01-01 — saveDownloadedSnapshot waits for the new file to be moved into place before
+//                 attaching it; a failed move is now caught and logged
+//                 (PLAN_await-snapshot-move)
 //==============================================================================================
 
 import { Platform } from 'react-native'
@@ -119,7 +122,7 @@ export async function saveDownloadedSnapshot(): Promise<CheckResult<table_Export
     }
     const held = heldFile()
     deleteFile(held)
-    newFile.move(held)
+    await newFile.move(held)
     const attached = await db_attach({ path: held.uri, alias: SNAPSHOT_DB_ALIAS, caller: CALLER })
     const result: CheckResult<table_Export> = attached.ok
       ? checked
