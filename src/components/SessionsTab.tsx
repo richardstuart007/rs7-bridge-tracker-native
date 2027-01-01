@@ -19,6 +19,8 @@
 //    2026-12-31 — the several-value filters are rs7-shared-native's MySelectMulti (search on),
 //                 filtering only when isSelectionFiltering says so (selectionFilter)
 //                 (PLAN_use-the-new-shared-components)
+//    2027-01-01 — Columns button, filters that are set highlighted
+//                 (PLAN_rankings-and-history-tables)
 //==============================================================================================
 
 import { useEffect, useMemo, useState } from 'react'
@@ -27,11 +29,13 @@ import { router } from 'expo-router'
 import type { Choice } from '@/components/ChoiceChips'
 import DataTable, { type TableColumn, type TableRow } from '@/components/DataTable'
 import { TextFilterInput } from '@/components/FilterInputs'
+import { isSelectionFiltering } from 'rs7-shared-native/isSelectionFiltering'
 import MySelectMulti from 'rs7-shared-native/MySelectMulti'
 import Panel from '@/components/Panel'
 import TablePager, { usePager } from '@/components/TablePager'
 import SummaryBadge from '@/components/SummaryBadge'
 import {
+  COLUMNS_KEY_SESSIONS,
   DAYS_OF_WEEK,
   HISTORY_SESSIONS_ONLY,
   HISTORY_SUMMARY_ONLY,
@@ -96,12 +100,14 @@ export default function SessionsTab(props: Props) {
       key: 'se_date',
       heading: 'Date',
       width: 120,
+      isFiltering: filter_se_date_from.trim() !== '',
       filter: <TextFilterInput label='From date' compact value={filter_se_date_from} onChangeText={setFilter_se_date_from} placeholder='YYYY-MM-DD' />
     },
     {
       key: 'se_day_of_week',
       heading: 'Day',
       width: 110,
+      isFiltering: isSelectionFiltering(filter_se_day_of_week, DAY_CHOICES.length),
       filter: <MySelectMulti options={DAY_CHOICES} selected={filter_se_day_of_week} onChange={setFilter_se_day_of_week} searchEnabled />
     },
     {
@@ -109,6 +115,7 @@ export default function SessionsTab(props: Props) {
       heading: 'Tournament',
       width: 110,
       muted: true,
+      isFiltering: isSelectionFiltering(filter_se_tournament, TOURNAMENT_CHOICES.length),
       filter: <MySelectMulti options={TOURNAMENT_CHOICES} selected={filter_se_tournament} onChange={setFilter_se_tournament} searchEnabled />
     },
     {
@@ -116,12 +123,14 @@ export default function SessionsTab(props: Props) {
       heading: 'Scoring',
       width: 90,
       muted: true,
+      isFiltering: isSelectionFiltering(filter_se_score_type, SCORING_CHOICES.length),
       filter: <MySelectMulti options={SCORING_CHOICES} selected={filter_se_score_type} onChange={setFilter_se_score_type} searchEnabled />
     },
     {
       key: 'se_is_summary',
       heading: 'Summary',
       width: 100,
+      isFiltering: isSelectionFiltering(filter_se_is_summary, SUMMARY_CHOICES.length),
       filter: <MySelectMulti options={SUMMARY_CHOICES} selected={filter_se_is_summary} onChange={setFilter_se_is_summary} searchEnabled />
     },
     {
@@ -129,6 +138,7 @@ export default function SessionsTab(props: Props) {
       heading: 'Club',
       width: 160,
       muted: true,
+      isFiltering: isSelectionFiltering(filter_se_club_nzb, clubs.length),
       filter: <MySelectMulti options={clubs} selected={filter_se_club_nzb} onChange={setFilter_se_club_nzb} searchEnabled />
     },
     {
@@ -136,6 +146,7 @@ export default function SessionsTab(props: Props) {
       heading: 'Event',
       width: 220,
       grow: true,
+      isFiltering: filter_se_event_name.trim() !== '',
       filter: <TextFilterInput label='Event' compact value={filter_se_event_name} onChangeText={setFilter_se_event_name} placeholder='Search…' />
     }
   ]
@@ -144,7 +155,7 @@ export default function SessionsTab(props: Props) {
 
   return (
     <Panel heading='Sessions' note={note}>
-      <DataTable columns={columns} rows={rows} emptyMessage={emptyMessage} />
+      <DataTable storageKey={COLUMNS_KEY_SESSIONS} columns={columns} rows={rows} emptyMessage={emptyMessage} />
       <TablePager pager={pager} />
     </Panel>
   )

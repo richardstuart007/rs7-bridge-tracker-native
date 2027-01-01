@@ -20,6 +20,7 @@
 //
 //  3) CHANGE HISTORY
 //    2026-12-29 — new (PLAN_performance-graphs step 7d)
+//    2027-01-01 — Columns button (PLAN_rankings-and-history-tables)
 //==============================================================================================
 
 import { useEffect } from 'react'
@@ -30,6 +31,7 @@ import DataTable, { type TableColumn, type TableRow } from '@/components/DataTab
 import LinkText from '@/components/LinkText'
 import Panel from '@/components/Panel'
 import TablePager, { usePager } from '@/components/TablePager'
+import { COLUMNS_KEY_PARTNERS } from '@/constants'
 import { formatScoreValue, formatSessionDate } from '@/format'
 import type { PartnerRow } from '@/snapshotQueries'
 
@@ -70,7 +72,7 @@ export default function PartnersTable(props: Props) {
   return (
     <Panel heading='Partners' note={countText}>
       <ScoreTypeChips selected={se_score_type} onSelect={onScoreType} />
-      <DataTable columns={COLUMNS} rows={tableRows} emptyMessage={emptyMessage} sortKey={sortBy} descending={descending} onSort={onSort} />
+      <DataTable storageKey={COLUMNS_KEY_PARTNERS} columns={COLUMNS} rows={tableRows} emptyMessage={emptyMessage} sortKey={sortBy} descending={descending} onSort={onSort} />
       <TablePager pager={pager} />
     </Panel>
   )

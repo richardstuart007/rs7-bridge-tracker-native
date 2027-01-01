@@ -27,6 +27,8 @@
 //    2026-12-31 — the several-value filters are rs7-shared-native's MySelectMulti (search on),
 //                 filtering only when isSelectionFiltering says so (selectionFilter)
 //                 (PLAN_use-the-new-shared-components)
+//    2027-01-01 — Columns button, filters that are set highlighted
+//                 (PLAN_rankings-and-history-tables)
 //==============================================================================================
 
 import { useEffect, useMemo, useState } from 'react'
@@ -47,7 +49,7 @@ import MySelectMulti from 'rs7-shared-native/MySelectMulti'
 import Panel from '@/components/Panel'
 import StarButton from '@/components/StarButton'
 import TablePager, { usePager } from '@/components/TablePager'
-import { BUTTON_COLOR, HISTORY_PAGE_SIZE, PLAYERS_MEMBERS_ONLY_DEFAULT } from '@/constants'
+import { BUTTON_COLOR, COLUMNS_KEY_PLAYERS, HISTORY_PAGE_SIZE, PLAYERS_MEMBERS_ONLY_DEFAULT } from '@/constants'
 import { formatScoreValue } from '@/format'
 import { useLayout } from '@/layoutContext'
 import { clubChoices, gradeChoices, rankChoices } from '@/lookupChoices'
@@ -114,17 +116,18 @@ export default function PlayersTab(props: Props) {
   //
   //  "Members only" counts as a filter only when turned off, as it starts on
   //
-  const activeCount = [
-    filter_pl_name.trim() !== '',
-    filter_pl_player_nzb.trim() !== '',
-    isSelectionFiltering(filter_pl_rank, ranks.length),
-    isSelectionFiltering(filter_pl_grade, grades.length),
-    isSelectionFiltering(filter_pl_club_nzb, clubs.length),
-    filter_pl_rating_min.trim() !== '',
-    filter_pl_a_points_min.trim() !== '',
-    filter_a1_sessions_min.trim() !== '',
-    filter_members_only !== PLAYERS_MEMBERS_ONLY_DEFAULT
-  ].filter(Boolean).length
+  const isFiltering = {
+    pl_name: filter_pl_name.trim() !== '',
+    pl_player_nzb: filter_pl_player_nzb.trim() !== '',
+    pl_rank: isSelectionFiltering(filter_pl_rank, ranks.length),
+    pl_grade: isSelectionFiltering(filter_pl_grade, grades.length),
+    pl_club_nzb: isSelectionFiltering(filter_pl_club_nzb, clubs.length),
+    pl_rating: filter_pl_rating_min.trim() !== '',
+    pl_a_points: filter_pl_a_points_min.trim() !== '',
+    a1_sessions: filter_a1_sessions_min.trim() !== '',
+    members_only: filter_members_only !== PLAYERS_MEMBERS_ONLY_DEFAULT
+  }
+  const activeCount = Object.values(isFiltering).filter(Boolean).length
   const membersOnlyValue = filter_members_only ? 'yes' : 'no'
   const heading = `Players · ${players.length} found`
   const isEmpty = !isLoading && players.length === 0
@@ -141,6 +144,7 @@ export default function PlayersTab(props: Props) {
       heading: 'Name',
       width: 180,
       grow: true,
+      isFiltering: isFiltering.pl_name,
       filter: <TextFilterInput label='Name' compact value={filter_pl_name} onChangeText={setFilter_pl_name} placeholder='Name' />
     },
     {
@@ -148,6 +152,7 @@ export default function PlayersTab(props: Props) {
       heading: 'NZ#',
       width: 120,
       muted: true,
+      isFiltering: isFiltering.pl_player_nzb || isFiltering.members_only,
       filter: (
         <View style={styles.nzbFilter}>
           <NumberInput label='NZ number' compact value={filter_pl_player_nzb} onChangeText={setFilter_pl_player_nzb} />
@@ -157,13 +162,14 @@ export default function PlayersTab(props: Props) {
         </View>
       )
     },
-    { key: 'pl_rank', heading: 'Rank', width: 110, filter: <MySelectMulti options={ranks} selected={filter_pl_rank} onChange={setFilter_pl_rank} searchEnabled /> },
-    { key: 'pl_grade', heading: 'Grade', width: 100, filter: <MySelectMulti options={grades} selected={filter_pl_grade} onChange={setFilter_pl_grade} searchEnabled /> },
+    { key: 'pl_rank', heading: 'Rank', width: 110, isFiltering: isFiltering.pl_rank, filter: <MySelectMulti options={ranks} selected={filter_pl_rank} onChange={setFilter_pl_rank} searchEnabled /> },
+    { key: 'pl_grade', heading: 'Grade', width: 100, isFiltering: isFiltering.pl_grade, filter: <MySelectMulti options={grades} selected={filter_pl_grade} onChange={setFilter_pl_grade} searchEnabled /> },
     {
       key: 'cl_club',
       heading: 'Club',
       width: 150,
       muted: true,
+      isFiltering: isFiltering.pl_club_nzb,
       filter: <MySelectMulti options={clubs} selected={filter_pl_club_nzb} onChange={setFilter_pl_club_nzb} searchEnabled />
     },
     {
@@ -171,6 +177,7 @@ export default function PlayersTab(props: Props) {
       heading: 'Rating',
       width: 90,
       align: 'right',
+      isFiltering: isFiltering.pl_rating,
       filter: <NumberInput label='Min rating' compact value={filter_pl_rating_min} onChangeText={setFilter_pl_rating_min} placeholder='Min' />
     },
     {
@@ -178,6 +185,7 @@ export default function PlayersTab(props: Props) {
       heading: 'A Pts',
       width: 90,
       align: 'right',
+      isFiltering: isFiltering.pl_a_points,
       filter: <NumberInput label='Min A points' compact value={filter_pl_a_points_min} onChangeText={setFilter_pl_a_points_min} placeholder='Min' />
     },
     { key: 'a1_avg_pct', heading: 'Avg %', width: 90, align: 'right', bold: true },
@@ -186,6 +194,7 @@ export default function PlayersTab(props: Props) {
       heading: 'Sessions',
       width: 90,
       align: 'right',
+      isFiltering: isFiltering.a1_sessions,
       filter: <NumberInput label='Min sessions' compact value={filter_a1_sessions_min} onChangeText={setFilter_a1_sessions_min} placeholder='Min' />
     },
     { key: 'mine', heading: 'Mine', width: 60, align: 'center' }
@@ -195,7 +204,7 @@ export default function PlayersTab(props: Props) {
   if (isTablet) {
     return (
       <Panel heading='Players' note={foundText} right={clearLink}>
-        <DataTable columns={tableColumns} rows={tableRows} emptyMessage={emptyMessage} />
+        <DataTable storageKey={COLUMNS_KEY_PLAYERS} columns={tableColumns} rows={tableRows} emptyMessage={emptyMessage} />
         <TablePager pager={pager} />
       </Panel>
     )

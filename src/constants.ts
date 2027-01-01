@@ -59,6 +59,8 @@
 //    RANKING_SESSIONS_MIN_OPTIONS / _XIMP — Rankings, Players: the minimum-sessions choices for
 //                                   MP and VP, and for XIMP; the first is the default (web)
 //    RANKING_PARTNER_SESSIONS_MIN_OPTIONS / _XIMP — the same for Partnerships (web)
+//    RANKING_GROUP_DEFAULT        — the Tournament Type Rankings starts on (the web starts on All)
+//    RANKING_PERIOD_DEFAULT       — the Period Rankings starts on (the web starts on All time)
 //    DAYS_OF_WEEK                 — the se_day_of_week values, in week order (web)
 //    RANK_NONE / RANK_NONE_VALUES — pl_rank values shown and filtered as one "No Rank" choice
 //                                   (web normalizeRank)
@@ -76,6 +78,8 @@
 //    TABLE_PAGE_SIZE              — rows per page in a tablet table at first (web ROWS_PER_PAGE)
 //    TABLE_ROWS_OPTIONS           — a tablet table's rows-per-page choices (web: rs7-shared
 //                                   MySelectRows_optionsDftShared)
+//    COLUMNS_KEY_...              — the name each tablet table's hidden columns are saved under, one
+//                                   per table (useHiddenColumns; a file in the document folder)
 //    CONSISTENCY_LEVELS           — Player Stats' Consistency label: the first level whose max
 //                                   a1_pct_rank is under, with its colour (web; Tailwind green-600,
 //                                   yellow-600, orange-500, red-600)
@@ -118,6 +122,9 @@
 //                 (PLAN_read-the-snapshot-from-the-db)
 //    2026-12-31 — SCROLL_KEYBOARD_TAPS ('handled'); the pickers that used APP_BAR_COLOR and
 //                 HIGHLIGHT_COLOR are gone (PLAN_use-the-new-shared-components)
+//    2027-01-01 — RANKING_GROUP_DEFAULT ('A') and RANKING_PERIOD_DEFAULT (last 12 months)
+//                 (PLAN_rankings-and-history-tables)
+//    2027-01-01 — COLUMNS_KEY_...: a storage name per tablet table (PLAN_rankings-and-history-tables)
 //==============================================================================================
 
 import type { SchemaStep } from 'rs7-shared-native/structures'
@@ -172,6 +179,8 @@ export const RANKING_SESSIONS_MIN_OPTIONS = [30, 50, 100, 200]
 export const RANKING_SESSIONS_MIN_OPTIONS_XIMP = [1, 3, 5]
 export const RANKING_PARTNER_SESSIONS_MIN_OPTIONS = [10, 20, 50]
 export const RANKING_PARTNER_SESSIONS_MIN_OPTIONS_XIMP = [1, 3, 5]
+export const RANKING_GROUP_DEFAULT = 'A'
+export const RANKING_PERIOD_DEFAULT = STATS_PERIOD_RECENT
 export const DAYS_OF_WEEK = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
 export const RANK_NONE = 'No Rank'
 export const RANK_NONE_VALUES = ['n/a', 'no rank', 'unknown', '']
@@ -192,6 +201,15 @@ export const LAYOUT_PHONE = 'Phone'
 export const LAYOUT_SETTINGS = [LAYOUT_AUTO, LAYOUT_TABLET, LAYOUT_PHONE] as const
 export const TABLE_PAGE_SIZE = 10
 export const TABLE_ROWS_OPTIONS = [10, 20, 50, 100]
+export const COLUMNS_KEY_PLAYERS = 'rs7_bt_columns_players'
+export const COLUMNS_KEY_SESSIONS = 'rs7_bt_columns_sessions'
+export const COLUMNS_KEY_RANKING_PLAYERS = 'rs7_bt_columns_ranking_players'
+export const COLUMNS_KEY_RANKING_PARTNERS = 'rs7_bt_columns_ranking_partners'
+export const COLUMNS_KEY_PLAYER_HISTORY = 'rs7_bt_columns_player_history'
+export const COLUMNS_KEY_PARTNERSHIP_HISTORY = 'rs7_bt_columns_partnership_history'
+export const COLUMNS_KEY_PARTNERS = 'rs7_bt_columns_partners'
+export const COLUMNS_KEY_STATS = 'rs7_bt_columns_stats'
+export const COLUMNS_KEY_RESULTS = 'rs7_bt_columns_results'
 export const CONSISTENCY_LEVELS = [
   { max: 0.25, text: 'Consistent', color: '#16a34a' },
   { max: 0.5, text: 'Wobbly', color: '#ca8a04' },

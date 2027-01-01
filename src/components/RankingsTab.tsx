@@ -6,8 +6,8 @@
 //    average, sessions, grade and club (tap: the player). A Partnerships row: stored rank and
 //    both names; average and sessions (tap: the partnership). Shows HISTORY_PAGE_SIZE rows
 //    at first; Show more adds as many again.
-//    Tablet: the web's Rankings — the switch, Tournament Type and Period choices, then a table
-//    with its filter row above the headings (scoring above Avg, minimum sessions above
+//    Tablet: the web's Rankings — the switch, Tournament Type and Score choices on one row, the
+//    Period choice, then a table with its filter row above the headings (minimum sessions above
 //    Sessions). Players: #, NZ#, Name, Avg, Sessions, Grade, Club. Partnerships: #, NZ#,
 //    Player 1, NZ#, Player 2, Avg, Sessions, Pair ›. Pages of TABLE_PAGE_SIZE.
 //
@@ -15,8 +15,9 @@
 //      snapshot — the held snapshot
 //
 //  2) NOTES
-//    The web's Rankings (RankingsPageClient, /api/rankings): group All by default, period all
-//    time, scoring MP; changing the scoring type sets both minimums back to that type's first
+//    The web's Rankings (RankingsPageClient, /api/rankings), except that it starts on group
+//    RANKING_GROUP_DEFAULT and period RANKING_PERIOD_DEFAULT (web: All, all time). Scoring MP at
+//    first; changing the scoring type sets both minimums back to that type's first
 //    option (RANKING_*_SESSIONS_MIN_OPTIONS / _XIMP). "(N total)" is the stored group total.
 //    "My players only" stands in for the web's tracked-players filter: tracked is set on the
 //    phone (My players), never by the download. It is phone only: the tablet leaves it out
@@ -32,6 +33,11 @@
 //    2026-12-31 — the dropdowns are rs7-shared-native's MySelect and MySelectMulti (search on);
 //                 a grade or club selection filters only when isSelectionFiltering says so
 //                 (PLAN_use-the-new-shared-components)
+//    2027-01-01 — starts on group A, last 12 months; tablet: Score choice beside Tournament Type
+//                 (was above Avg), names no longer take the spare width (Club and Pair › do)
+//                 (PLAN_rankings-and-history-tables)
+//    2027-01-01 — Columns button, filters that are set highlighted
+//                 (PLAN_rankings-and-history-tables)
 //==============================================================================================
 
 import { useEffect, useMemo, useState } from 'react'
@@ -42,7 +48,6 @@ import { MyButton } from 'rs7-shared-native/MyButton'
 import ChoiceChips, {
   GroupChips,
   PeriodChips,
-  SCORE_TYPE_CHOICES,
   ScoreTypeChips,
   SessionsMinChips,
   sessionsMinChoices,
@@ -61,14 +66,16 @@ import Panel from '@/components/Panel'
 import SectionTabs from '@/components/SectionTabs'
 import TablePager, { usePager } from '@/components/TablePager'
 import {
+  COLUMNS_KEY_RANKING_PARTNERS,
+  COLUMNS_KEY_RANKING_PLAYERS,
   HISTORY_PAGE_SIZE,
+  RANKING_GROUP_DEFAULT,
   RANKING_PARTNER_SESSIONS_MIN_OPTIONS,
   RANKING_PARTNER_SESSIONS_MIN_OPTIONS_XIMP,
+  RANKING_PERIOD_DEFAULT,
   RANKING_SESSIONS_MIN_OPTIONS,
   RANKING_SESSIONS_MIN_OPTIONS_XIMP,
-  SCORING_TYPES,
-  STATS_GROUP_ALL,
-  STATS_PERIOD_ALL
+  SCORING_TYPES
 } from '@/constants'
 import { formatScoreValue } from '@/format'
 import { useLayout } from '@/layoutContext'
@@ -101,8 +108,8 @@ export default function RankingsTab(props: Props) {
 
   const [tab, setTab] = useState<string>(TAB_PLAYERS)
   const [score_type, setScore_type] = useState<string>(SCORING_TYPES[0])
-  const [group, setGroup] = useState<string>(STATS_GROUP_ALL)
-  const [period, setPeriod] = useState<string>(STATS_PERIOD_ALL)
+  const [group, setGroup] = useState<string>(RANKING_GROUP_DEFAULT)
+  const [period, setPeriod] = useState<string>(RANKING_PERIOD_DEFAULT)
   const [playersMin, setPlayersMin] = useState(playersMinOptions(SCORING_TYPES[0])[0])
   const [partnersMin, setPartnersMin] = useState(partnersMinOptions(SCORING_TYPES[0])[0])
   const [shownCount, setShownCount] = useState(HISTORY_PAGE_SIZE)
@@ -172,20 +179,22 @@ export default function RankingsTab(props: Props) {
   const playersPager = usePager(playersRanking.rows)
   const partnersPager = usePager(partnersRanking.rows)
 
-  const playersActiveCount = [
-    filter_pl_name.trim() !== '',
-    filter_pl_player_nzb.trim() !== '',
-    isSelectionFiltering(filter_pl_grade, grades.length),
-    isSelectionFiltering(filter_pl_club_nzb, clubs.length),
-    filter_my_players
-  ].filter(Boolean).length
-  const partnersActiveCount = [
-    filter_pl_name1.trim() !== '',
-    filter_pl_player_nzb1.trim() !== '',
-    filter_pl_name2.trim() !== '',
-    filter_pl_player_nzb2.trim() !== '',
-    filter_my_players_pairs
-  ].filter(Boolean).length
+  const isFilteringPlayers = {
+    pl_name: filter_pl_name.trim() !== '',
+    pl_player_nzb: filter_pl_player_nzb.trim() !== '',
+    pl_grade: isSelectionFiltering(filter_pl_grade, grades.length),
+    pl_club_nzb: isSelectionFiltering(filter_pl_club_nzb, clubs.length),
+    my_players: filter_my_players
+  }
+  const isFilteringPartners = {
+    pl_name1: filter_pl_name1.trim() !== '',
+    pl_player_nzb1: filter_pl_player_nzb1.trim() !== '',
+    pl_name2: filter_pl_name2.trim() !== '',
+    pl_player_nzb2: filter_pl_player_nzb2.trim() !== '',
+    my_players: filter_my_players_pairs
+  }
+  const playersActiveCount = Object.values(isFilteringPlayers).filter(Boolean).length
+  const partnersActiveCount = Object.values(isFilteringPartners).filter(Boolean).length
   const myPlayersValue = filter_my_players ? 'yes' : 'no'
   const myPlayersPairsValue = filter_my_players_pairs ? 'yes' : 'no'
 
@@ -213,7 +222,10 @@ export default function RankingsTab(props: Props) {
   //
   const minChoices = sessionsMinChoices(minOptions).map(choice => ({ value: String(choice.value), label: choice.label }))
   const minSelectedText = String(minSelected)
-  const scoringFilter = <MySelect options={SCORE_TYPE_CHOICES} value={score_type} onChange={changeScoreType} />
+  //
+  //  There is always a minimum: it is marked as a filter only when changed from its first choice
+  //
+  const isFilteringMin = minSelected !== minOptions[0]
   const minFilter = <MySelect options={minChoices} value={minSelectedText} onChange={changeMinText} />
   const playersColumns: TableColumn[] = [
     { key: 'rank', heading: '#', width: 50, muted: true },
@@ -222,23 +234,26 @@ export default function RankingsTab(props: Props) {
       heading: 'NZ#',
       width: 90,
       muted: true,
+      isFiltering: isFilteringPlayers.pl_player_nzb,
       filter: <NumberInput label='NZ number' compact value={filter_pl_player_nzb} onChangeText={setFilter_pl_player_nzb} />
     },
     {
       key: 'pl_name',
       heading: 'Name',
-      width: 200,
-      grow: true,
+      width: 160,
+      isFiltering: isFilteringPlayers.pl_name,
       filter: <TextFilterInput label='Name' compact value={filter_pl_name} onChangeText={setFilter_pl_name} placeholder='Name' />
     },
-    { key: 'a1_score_avg', heading: 'Avg', width: 90, align: 'right', bold: true, filter: scoringFilter },
-    { key: 'a1_sessions', heading: 'Sessions', width: 100, align: 'right', filter: minFilter },
-    { key: 'pl_grade', heading: 'Grade', width: 100, filter: <MySelectMulti options={grades} selected={filter_pl_grade} onChange={setFilter_pl_grade} searchEnabled /> },
+    { key: 'a1_score_avg', heading: 'Avg', width: 70, align: 'right', bold: true },
+    { key: 'a1_sessions', heading: 'Sessions', width: 100, align: 'right', isFiltering: isFilteringMin, filter: minFilter },
+    { key: 'pl_grade', heading: 'Grade', width: 120, isFiltering: isFilteringPlayers.pl_grade, filter: <MySelectMulti options={grades} selected={filter_pl_grade} onChange={setFilter_pl_grade} searchEnabled /> },
     {
       key: 'cl_club',
       heading: 'Club',
       width: 160,
+      grow: true,
       muted: true,
+      isFiltering: isFilteringPlayers.pl_club_nzb,
       filter: <MySelectMulti options={clubs} selected={filter_pl_club_nzb} onChange={setFilter_pl_club_nzb} searchEnabled />
     }
   ]
@@ -247,39 +262,44 @@ export default function RankingsTab(props: Props) {
     {
       key: 'pl_player_nzb1',
       heading: 'NZ#',
+      pickerLabel: 'NZ# (Player 1)',
       width: 90,
       muted: true,
+      isFiltering: isFilteringPartners.pl_player_nzb1,
       filter: <NumberInput label='NZ number 1' compact value={filter_pl_player_nzb1} onChangeText={setFilter_pl_player_nzb1} />
     },
     {
       key: 'pl_name1',
       heading: 'Player 1',
-      width: 170,
-      grow: true,
+      width: 150,
+      isFiltering: isFilteringPartners.pl_name1,
       filter: <TextFilterInput label='Player 1' compact value={filter_pl_name1} onChangeText={setFilter_pl_name1} placeholder='Player 1' />
     },
     {
       key: 'pl_player_nzb2',
       heading: 'NZ#',
+      pickerLabel: 'NZ# (Player 2)',
       width: 90,
       muted: true,
+      isFiltering: isFilteringPartners.pl_player_nzb2,
       filter: <NumberInput label='NZ number 2' compact value={filter_pl_player_nzb2} onChangeText={setFilter_pl_player_nzb2} />
     },
     {
       key: 'pl_name2',
       heading: 'Player 2',
-      width: 170,
-      grow: true,
+      width: 150,
+      isFiltering: isFilteringPartners.pl_name2,
       filter: <TextFilterInput label='Player 2' compact value={filter_pl_name2} onChangeText={setFilter_pl_name2} placeholder='Player 2' />
     },
-    { key: 'a2_score_avg', heading: 'Avg', width: 90, align: 'right', bold: true, filter: scoringFilter },
-    { key: 'a2_sessions', heading: 'Sessions', width: 100, align: 'right', filter: minFilter },
-    { key: 'pair', heading: '', width: 70, align: 'right' }
+    { key: 'a2_score_avg', heading: 'Avg', width: 70, align: 'right', bold: true },
+    { key: 'a2_sessions', heading: 'Sessions', width: 100, align: 'right', isFiltering: isFilteringMin, filter: minFilter },
+    { key: 'pair', heading: '', pickerLabel: 'Pair', width: 70, grow: true }
   ]
   const playersTableRows = isTablet && isPlayers ? playersPager.pageRows.map(row => rankPlayerTableRow(row, score_type)) : []
   const partnersTableRows = isTablet && isPartnerships ? partnersPager.pageRows.map(row => rankPartnerTableRow(row, score_type)) : []
   const tableColumns = isPlayers ? playersColumns : partnersColumns
   const tableRows = isPlayers ? playersTableRows : partnersTableRows
+  const columnsKey = isPlayers ? COLUMNS_KEY_RANKING_PLAYERS : COLUMNS_KEY_RANKING_PARTNERS
   const pager = isPlayers ? playersPager : partnersPager
 
   if (isTablet) {
@@ -287,10 +307,13 @@ export default function RankingsTab(props: Props) {
       <Panel heading='Rankings' note={tabletNote} right={clearLink}>
         <View style={styles.tabletChoices}>
           <SectionTabs choices={TABS} selected={tab} onSelect={setTab} />
-          <GroupChips label='Tournament Type' selected={group} onSelect={setGroup} />
+          <View style={styles.choiceRow}>
+            <GroupChips label='Tournament Type' selected={group} onSelect={setGroup} />
+            <ScoreTypeChips selected={score_type} onSelect={changeScoreType} />
+          </View>
           <PeriodChips selected={period} onSelect={setPeriod} />
         </View>
-        <DataTable columns={tableColumns} rows={tableRows} filtersFirst emptyMessage={emptyMessage} />
+        <DataTable storageKey={columnsKey} columns={tableColumns} rows={tableRows} filtersFirst emptyMessage={emptyMessage} />
         <TablePager pager={pager} />
       </Panel>
     )
@@ -523,5 +546,6 @@ function openPartnership(pl_plid1: number, pl_plid2: number): void {
 }
 
 const styles = StyleSheet.create({
-  tabletChoices: { gap: 8, marginBottom: 8 }
+  tabletChoices: { gap: 8, marginBottom: 8 },
+  choiceRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 24, rowGap: 8 }
 })

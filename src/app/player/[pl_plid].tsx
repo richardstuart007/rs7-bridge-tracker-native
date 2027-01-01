@@ -41,6 +41,7 @@
 //    2026-12-31 — taps work first time with the keyboard open (SCROLL_KEYBOARD_TAPS); tablet
 //                 "Player summary" is a collapsible MyListBox in the tablet colours (was
 //                 FoldBox) (PLAN_use-the-new-shared-components)
+//    2027-01-01 — tablet Stats table: Columns button (PLAN_rankings-and-history-tables)
 //==============================================================================================
 
 import { useState } from 'react'
@@ -63,6 +64,7 @@ import StatsList, { type StatsLine } from '@/components/StatsList'
 import TabletHeader from '@/components/TabletHeader'
 import {
   APP_FONTS,
+  COLUMNS_KEY_STATS,
   CONSISTENCY_LEVELS,
   CONSISTENCY_MIN_SESSIONS,
   HISTORY_PAGE_SIZE,
@@ -247,7 +249,7 @@ export default function PlayerScreen() {
           <Panel heading='Player Stats'>
             {showPoints && <Text style={styles.summaryText}>{pointsText}</Text>}
             <ScoreTypeChips selected={stats_score_type} onSelect={setStats_score_type} />
-            <DataTable columns={STATS_COLUMNS} rows={statsTableRows} emptyMessage={statsEmptyMessage} />
+            <DataTable storageKey={COLUMNS_KEY_STATS} columns={STATS_COLUMNS} rows={statsTableRows} emptyMessage={statsEmptyMessage} />
           </Panel>
         )}
       </MyScreenScroll>

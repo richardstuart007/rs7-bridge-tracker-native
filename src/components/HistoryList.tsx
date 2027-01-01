@@ -7,13 +7,14 @@
 //    highlighted. Shows HISTORY_PAGE_SIZE rows at first; Show more adds as many again. Used by
 //    Player (History) and Partnership, so both read the same.
 //    Tablet: the web's ResultsHistory table — Date, Day, Partner (tap: the pair), Event, Club,
-//    Tournament, Event Type, Scoring, Summary, Place, Score — with a filter under each heading
+//    Tournament, Event Type, Summary, Place, Score — with a filter under each heading
 //    and pages of TABLE_PAGE_SIZE; heading "Player History · x of y".
 //
 //    Parameters:
-//      rows        — the sessions (playerHistory), summaries included
+//      rows        — the sessions of the scoring type chosen (HistoryWithGraph), summaries included
 //      history     — the History filters and the rows passing them (useHistoryFilters, held
 //                    by HistoryWithGraph so the graph uses the same filters)
+//      se_score_type — the scoring type chosen; a change goes back to page 1
 //      pl_plid     — the player whose pair is highlighted on the session opened
 //      showPartner — true to name the partner on each row and offer the Partner filter (the
 //                    player's History; the Partnership screen leaves both out, as every row
@@ -21,8 +22,9 @@
 //
 //  2) NOTES
 //    Filters as the web's ResultsHistory: date from (YYYY-MM-DD), day, partner, event name,
-//    club, tournament A/B/C, event type, summary / session / all, scoring. The Partner, Club
-//    and Event type choices list only what occurs in these rows.
+//    club, tournament A/B/C, event type, summary / session / all. The scoring type is chosen
+//    above, in HistoryWithGraph. The Partner, Club and Event type choices list only what occurs
+//    in the player's or pair's sessions.
 //
 //  3) CHANGE HISTORY
 //    2026-12-24 — new
@@ -36,13 +38,17 @@
 //    2026-12-31 — the dropdowns are rs7-shared-native's MySelect and MySelectMulti (search on);
 //                 the Partner, Club and Event type choices come from useHistoryFilters
 //                 (PLAN_use-the-new-shared-components)
+//    2027-01-01 — the Scoring column and the scoring filters removed: HistoryWithGraph's Score
+//                 choice replaces them (PLAN_rankings-and-history-tables)
+//    2027-01-01 — Columns button, filters that are set highlighted
+//                 (PLAN_rankings-and-history-tables)
 //==============================================================================================
 
 import { useEffect, useState } from 'react'
 import { router } from 'expo-router'
 
 import { MyButton } from 'rs7-shared-native/MyButton'
-import ChoiceChips, { SCORE_TYPE_CHOICES_WITH_ALL, ScoreTypeChips, type Choice } from '@/components/ChoiceChips'
+import ChoiceChips, { type Choice } from '@/components/ChoiceChips'
 import DataTable, { type TableColumn, type TableRow } from '@/components/DataTable'
 import { TextFilterInput } from '@/components/FilterInputs'
 import FilterPanel from '@/components/FilterPanel'
@@ -55,6 +61,8 @@ import Panel from '@/components/Panel'
 import SummaryBadge from '@/components/SummaryBadge'
 import TablePager, { usePager } from '@/components/TablePager'
 import {
+  COLUMNS_KEY_PARTNERSHIP_HISTORY,
+  COLUMNS_KEY_PLAYER_HISTORY,
   DAYS_OF_WEEK,
   FILTER_ALL,
   HISTORY_PAGE_SIZE,
@@ -70,6 +78,7 @@ import type { HistoryFiltersState } from '@/useHistoryFilters'
 type Props = {
   rows: HistoryRow[]
   history: HistoryFiltersState
+  se_score_type: string
   pl_plid: number
   showPartner: boolean
 }
@@ -86,7 +95,7 @@ const SUMMARY_CHOICES: Choice<string>[] = [
 const TOURNAMENT_CHOICES: Choice<string>[] = TOURNAMENT_GROUPS.map(value => ({ value, label: value }))
 
 export default function HistoryList(props: Props) {
-  const { rows, history, pl_plid, showPartner } = props
+  const { rows, history, se_score_type, pl_plid, showPartner } = props
   const {
     filter_se_date_from,
     setFilter_se_date_from,
@@ -104,9 +113,8 @@ export default function HistoryList(props: Props) {
     setFilter_se_event_type,
     filter_se_is_summary,
     setFilter_se_is_summary,
-    filter_se_score_type,
-    setFilter_se_score_type,
     filteredRows,
+    isFiltering,
     activeCount
   } = history
 
@@ -115,24 +123,25 @@ export default function HistoryList(props: Props) {
   const { isTablet } = useLayout()
 
   //
-  //  A filter change goes back to page 1 (rows is left out: the screen rebuilds it each time)
+  //  A filter or scoring change goes back to page 1 (rows is left out: the screen rebuilds it each time)
   //
   useEffect(() => {
     pager.setPage(1)
   }, [filter_se_date_from, filter_se_day_of_week, filter_partner_plid, filter_se_event_name, filter_se_club_nzb,
-    filter_se_tournament, filter_se_event_type, filter_se_is_summary, filter_se_score_type])
+    filter_se_tournament, filter_se_event_type, filter_se_is_summary, se_score_type])
 
   const pager = usePager(filteredRows)
 
   const heading = activeCount > 0 ? `History · ${filteredRows.length} of ${rows.length} sessions` : `History · ${rows.length} sessions`
   const isEmpty = filteredRows.length === 0
-  const emptyDetail = rows.length === 0 ? 'Nothing played in this snapshot.' : 'No session matches the filters.'
+  const emptyDetail = rows.length === 0 ? `No ${se_score_type} sessions.` : 'No session matches the filters.'
   const showMore = filteredRows.length > shownCount
   const shownRows = isTablet ? [] : filteredRows.slice(0, shownCount).map(row => historyListRow(row, showPartner))
 
   //
   //  Tablet: the web's ResultsHistory table; the Partner column only on a player's History
   //
+  const columnsKey = showPartner ? COLUMNS_KEY_PLAYER_HISTORY : COLUMNS_KEY_PARTNERSHIP_HISTORY
   const tabletHeading = showPartner ? 'Player History' : 'History'
   const tabletNote = `${filteredRows.length} of ${rows.length}`
   const clearLink = activeCount > 0 ? <LinkText label='Clear filters' small onPress={clearFilters} /> : null
@@ -142,6 +151,7 @@ export default function HistoryList(props: Props) {
           key: 'partner',
           heading: 'Partner',
           width: 160,
+          isFiltering: isFiltering.partner_plid,
           filter: <MySelectMulti options={history.choices.partners} selected={filter_partner_plid} onChange={setFilter_partner_plid} searchEnabled />
         }
       ]
@@ -151,12 +161,14 @@ export default function HistoryList(props: Props) {
       key: 'se_date',
       heading: 'Date',
       width: 120,
+      isFiltering: isFiltering.se_date_from,
       filter: <TextFilterInput label='From date' compact value={filter_se_date_from} onChangeText={setFilter_se_date_from} placeholder='YYYY-MM-DD' />
     },
     {
       key: 'se_day_of_week',
       heading: 'Day',
       width: 100,
+      isFiltering: isFiltering.se_day_of_week,
       filter: <MySelect options={DAY_CHOICES} value={filter_se_day_of_week} onChange={setFilter_se_day_of_week} />
     },
     ...partnerColumns,
@@ -165,6 +177,7 @@ export default function HistoryList(props: Props) {
       heading: 'Event',
       width: 200,
       grow: true,
+      isFiltering: isFiltering.se_event_name,
       filter: <TextFilterInput label='Event' compact value={filter_se_event_name} onChangeText={setFilter_se_event_name} placeholder='Event' />
     },
     {
@@ -172,30 +185,28 @@ export default function HistoryList(props: Props) {
       heading: 'Club',
       width: 140,
       muted: true,
+      isFiltering: isFiltering.se_club_nzb,
       filter: <MySelectMulti options={history.choices.clubs} selected={filter_se_club_nzb} onChange={setFilter_se_club_nzb} searchEnabled />
     },
     {
       key: 'se_tournament',
       heading: 'Tournament',
       width: 110,
+      isFiltering: isFiltering.se_tournament,
       filter: <MySelectMulti options={TOURNAMENT_CHOICES} selected={filter_se_tournament} onChange={setFilter_se_tournament} searchEnabled />
     },
     {
       key: 'se_event_type',
       heading: 'Event Type',
       width: 120,
+      isFiltering: isFiltering.se_event_type,
       filter: <MySelectMulti options={history.choices.eventTypes} selected={filter_se_event_type} onChange={setFilter_se_event_type} searchEnabled />
-    },
-    {
-      key: 'se_score_type',
-      heading: 'Scoring',
-      width: 90,
-      filter: <MySelect options={SCORE_TYPE_CHOICES_WITH_ALL} value={filter_se_score_type} onChange={setFilter_se_score_type} />
     },
     {
       key: 'se_is_summary',
       heading: 'Summary',
       width: 110,
+      isFiltering: isFiltering.se_is_summary,
       filter: <MySelect options={SUMMARY_CHOICES} value={filter_se_is_summary} onChange={setFilter_se_is_summary} />
     },
     { key: 'place', heading: 'Place', width: 80, align: 'right' },
@@ -206,7 +217,7 @@ export default function HistoryList(props: Props) {
   if (isTablet) {
     return (
       <Panel heading={tabletHeading} note={tabletNote} right={clearLink}>
-        <DataTable columns={tableColumns} rows={tableRows} emptyMessage={emptyDetail} />
+        <DataTable storageKey={columnsKey} columns={tableColumns} rows={tableRows} emptyMessage={emptyDetail} />
         <TablePager pager={pager} />
       </Panel>
     )
@@ -223,7 +234,6 @@ export default function HistoryList(props: Props) {
         <MySelectMulti label='Tournament' options={TOURNAMENT_CHOICES} selected={filter_se_tournament} onChange={setFilter_se_tournament} searchEnabled />
         <MySelectMulti label='Event type' options={history.choices.eventTypes} selected={filter_se_event_type} onChange={setFilter_se_event_type} searchEnabled />
         <ChoiceChips label='Show' choices={SUMMARY_CHOICES} selected={filter_se_is_summary} onSelect={setFilter_se_is_summary} />
-        <ScoreTypeChips selected={filter_se_score_type} onSelect={setFilter_se_score_type} withAll />
       </FilterPanel>
       {isEmpty && <MyListRow title='No sessions' detail={emptyDetail} />}
       {shownRows.map(row => (
@@ -288,7 +298,6 @@ function historyTableRow(row: HistoryRow, pl_plid: number): TableRow {
       cl_club: row.cl_club || '—',
       se_tournament: session.se_tournament || '—',
       se_event_type: session.se_event_type || '—',
-      se_score_type: session.se_score_type,
       se_is_summary: summaryCell,
       place: row.place === null ? '—' : `${row.place} / ${row.pairs}`,
       re_score_value: formatScoreValue(session.se_score_type, row.re_score_value)

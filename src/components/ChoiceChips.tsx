@@ -3,13 +3,12 @@
 //    ChoiceChips — a labelled row of small buttons choosing one value (the chosen one filled in
 //    BUTTON_COLOR), built on rs7-shared-native's MyTab pill. Used for every one-of-a-few choice,
 //    so they all look the same. The named wrappers below hold each fixed choice set once:
-//      ScoreTypeChips   — MP / VP / XIMP, optionally with "All" first (FILTER_ALL)
+//      ScoreTypeChips   — MP / VP / XIMP
 //      GroupChips       — All / A / B / C (STATS_GROUP_ALL, TOURNAMENT_GROUPS)
 //      PeriodChips      — All time / Last 12 months (STATS_PERIOD_ALL / _RECENT)
 //      SessionsMinChips — minimum sessions, from the options given
 //      SortChips        — sort columns; the chosen one shows ▼ (highest first) or ▲
-//    Also exported for the tablet's single-choice pickers: SCORE_TYPE_CHOICES,
-//    SCORE_TYPE_CHOICES_WITH_ALL and sessionsMinChoices.
+//    Also exported for the tablet's minimum-sessions picker: sessionsMinChoices.
 //
 //    Parameters (ChoiceChips):
 //      label    — optional text before the buttons, e.g. 'Score'
@@ -23,6 +22,8 @@
 //                 sessionsMinChoices exported (PLAN_performance-graphs step 7d)
 //    2026-12-30 — the buttons are MyTab pills (were ActionButtons): unchosen white, chosen
 //                 filled (PLAN_move-to-rs7-shared-native-components)
+//    2027-01-01 — ScoreTypeChips' withAll and SCORE_TYPE_CHOICES_WITH_ALL removed: nothing offers
+//                 "All" scoring now (PLAN_rankings-and-history-tables)
 //==============================================================================================
 
 import { StyleSheet, Text, View } from 'react-native'
@@ -31,7 +32,6 @@ import { MyTab } from 'rs7-shared-native/MyTab'
 import {
   APP_FONTS,
   BUTTON_COLOR,
-  FILTER_ALL,
   SCORING_TYPES,
   STATS_GROUP_ALL,
   STATS_PERIOD_ALL,
@@ -52,8 +52,7 @@ type Props<T extends string | number> = {
   onSelect: (value: T) => void
 }
 
-export const SCORE_TYPE_CHOICES: Choice<string>[] = SCORING_TYPES.map(value => ({ value, label: value }))
-export const SCORE_TYPE_CHOICES_WITH_ALL: Choice<string>[] = [{ value: FILTER_ALL, label: 'All' }, ...SCORE_TYPE_CHOICES]
+const SCORE_TYPE_CHOICES: Choice<string>[] = SCORING_TYPES.map(value => ({ value, label: value }))
 const GROUP_CHOICES: Choice<string>[] = [
   { value: STATS_GROUP_ALL, label: 'All' },
   ...TOURNAMENT_GROUPS.map(value => ({ value, label: value }))
@@ -83,14 +82,12 @@ export default function ChoiceChips<T extends string | number>(props: Props<T>) 
 
 //----------------------------------------------------------------------------------------------
 //  ScoreTypeChips — the scoring type choice
-//  Params:  selected — the chosen se_score_type, or FILTER_ALL
+//  Params:  selected — the chosen se_score_type
 //           onSelect — called with the value tapped
-//           withAll  — optional; true puts "All" (FILTER_ALL) first, for a filter
 //----------------------------------------------------------------------------------------------
-export function ScoreTypeChips(props: { selected: string; onSelect: (value: string) => void; withAll?: boolean }) {
-  const { selected, onSelect, withAll = false } = props
-  const choices = withAll ? SCORE_TYPE_CHOICES_WITH_ALL : SCORE_TYPE_CHOICES
-  return <ChoiceChips label='Score' choices={choices} selected={selected} onSelect={onSelect} />
+export function ScoreTypeChips(props: { selected: string; onSelect: (value: string) => void }) {
+  const { selected, onSelect } = props
+  return <ChoiceChips label='Score' choices={SCORE_TYPE_CHOICES} selected={selected} onSelect={onSelect} />
 }
 
 //----------------------------------------------------------------------------------------------

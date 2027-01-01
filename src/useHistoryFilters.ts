@@ -5,25 +5,32 @@
 //    filters stay set while switching (the web's useResultsHistory at page level).
 //
 //    Parameters:
-//      rows — the sessions (playerHistory), summaries included
+//      rows          — the sessions (playerHistory), summaries included, of every scoring type
+//      se_score_type — the scoring type chosen above History; only its rows pass
 //
 //    Returns:
 //      filter_<column> / setFilter_<column> — each History filter and its setter; the
 //                     several-value ones are MySelectMulti selections (string[])
 //      choices      — the Partner, Club and Event type choices that occur in the rows, A–Z
 //      filteredRows — the rows passing the filters (filterHistory), newest first
+//      isFiltering  — for each filter, whether it is set
 //      activeCount  — how many filters are on
 //      clearFilters — sets every filter back to off
 //
 //  2) NOTES
 //    A several-value filter is a real filter only when isSelectionFiltering says so (nothing or
 //    everything selected is no filter): selectionFilter turns it into what filterHistory takes.
+//    The scoring type isn't one of the filters: activeCount and clearFilters leave it out. The
+//    choices come from every scoring type's rows, so a selection stays valid when it changes.
 //
 //  3) CHANGE HISTORY
 //    2026-12-29 — new: moved out of HistoryList (PLAN_build-the-performance-graphs)
 //    2026-12-31 — the several-value filters are string[] (MySelectMulti), passed through
 //                 selectionFilter; choices moved in from HistoryList, as the filters need their
 //                 counts (PLAN_use-the-new-shared-components)
+//    2027-01-01 — the scoring type is a parameter, chosen by HistoryWithGraph (was a filter here)
+//                 (PLAN_rankings-and-history-tables)
+//    2027-01-01 — isFiltering added: which filters are set (PLAN_rankings-and-history-tables)
 //==============================================================================================
 
 import { useMemo, useState } from 'react'
@@ -38,6 +45,17 @@ export type HistoryChoices = {
   partners: Choice<string>[]
   clubs: Choice<string>[]
   eventTypes: Choice<string>[]
+}
+
+export type HistoryIsFiltering = {
+  se_date_from: boolean
+  se_day_of_week: boolean
+  partner_plid: boolean
+  se_event_name: boolean
+  se_club_nzb: boolean
+  se_tournament: boolean
+  se_event_type: boolean
+  se_is_summary: boolean
 }
 
 export type HistoryFiltersState = {
@@ -57,15 +75,14 @@ export type HistoryFiltersState = {
   setFilter_se_event_type: (value: string[]) => void
   filter_se_is_summary: string
   setFilter_se_is_summary: (value: string) => void
-  filter_se_score_type: string
-  setFilter_se_score_type: (value: string) => void
   choices: HistoryChoices
   filteredRows: HistoryRow[]
+  isFiltering: HistoryIsFiltering
   activeCount: number
   clearFilters: () => void
 }
 
-export function useHistoryFilters(rows: HistoryRow[]): HistoryFiltersState {
+export function useHistoryFilters(rows: HistoryRow[], se_score_type: string): HistoryFiltersState {
   const [filter_se_date_from, setFilter_se_date_from] = useState('')
   const [filter_se_day_of_week, setFilter_se_day_of_week] = useState<string>(FILTER_ALL)
   const [filter_partner_plid, setFilter_partner_plid] = useState<string[]>([])
@@ -74,7 +91,6 @@ export function useHistoryFilters(rows: HistoryRow[]): HistoryFiltersState {
   const [filter_se_tournament, setFilter_se_tournament] = useState<string[]>([])
   const [filter_se_event_type, setFilter_se_event_type] = useState<string[]>([])
   const [filter_se_is_summary, setFilter_se_is_summary] = useState<string>(FILTER_ALL)
-  const [filter_se_score_type, setFilter_se_score_type] = useState<string>(FILTER_ALL)
 
   const choices = useMemo(() => historyChoices(rows), [rows])
 
@@ -89,23 +105,23 @@ export function useHistoryFilters(rows: HistoryRow[]): HistoryFiltersState {
         se_tournament: selectionFilter(filter_se_tournament, TOURNAMENT_GROUPS),
         se_event_type: selectionFilter(filter_se_event_type, choices.eventTypes),
         se_is_summary: filter_se_is_summary,
-        se_score_type: filter_se_score_type
+        se_score_type
       }),
     [rows, choices, filter_se_date_from, filter_se_day_of_week, filter_partner_plid, filter_se_event_name,
-      filter_se_club_nzb, filter_se_tournament, filter_se_event_type, filter_se_is_summary, filter_se_score_type]
+      filter_se_club_nzb, filter_se_tournament, filter_se_event_type, filter_se_is_summary, se_score_type]
   )
 
-  const activeCount = [
-    filter_se_date_from.trim() !== '',
-    filter_se_day_of_week !== FILTER_ALL,
-    isSelectionFiltering(filter_partner_plid, choices.partners.length),
-    filter_se_event_name.trim() !== '',
-    isSelectionFiltering(filter_se_club_nzb, choices.clubs.length),
-    isSelectionFiltering(filter_se_tournament, TOURNAMENT_GROUPS.length),
-    isSelectionFiltering(filter_se_event_type, choices.eventTypes.length),
-    filter_se_is_summary !== FILTER_ALL,
-    filter_se_score_type !== FILTER_ALL
-  ].filter(Boolean).length
+  const isFiltering: HistoryIsFiltering = {
+    se_date_from: filter_se_date_from.trim() !== '',
+    se_day_of_week: filter_se_day_of_week !== FILTER_ALL,
+    partner_plid: isSelectionFiltering(filter_partner_plid, choices.partners.length),
+    se_event_name: filter_se_event_name.trim() !== '',
+    se_club_nzb: isSelectionFiltering(filter_se_club_nzb, choices.clubs.length),
+    se_tournament: isSelectionFiltering(filter_se_tournament, TOURNAMENT_GROUPS.length),
+    se_event_type: isSelectionFiltering(filter_se_event_type, choices.eventTypes.length),
+    se_is_summary: filter_se_is_summary !== FILTER_ALL
+  }
+  const activeCount = Object.values(isFiltering).filter(Boolean).length
 
   const state: HistoryFiltersState = {
     filter_se_date_from,
@@ -124,10 +140,9 @@ export function useHistoryFilters(rows: HistoryRow[]): HistoryFiltersState {
     setFilter_se_event_type,
     filter_se_is_summary,
     setFilter_se_is_summary,
-    filter_se_score_type,
-    setFilter_se_score_type,
     choices,
     filteredRows,
+    isFiltering,
     activeCount,
     clearFilters
   }
@@ -145,7 +160,6 @@ export function useHistoryFilters(rows: HistoryRow[]): HistoryFiltersState {
     setFilter_se_tournament([])
     setFilter_se_event_type([])
     setFilter_se_is_summary(FILTER_ALL)
-    setFilter_se_score_type(FILTER_ALL)
   }
 }
 

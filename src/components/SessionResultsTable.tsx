@@ -15,6 +15,7 @@
 //
 //  3) CHANGE HISTORY
 //    2026-12-29 — new (PLAN_performance-graphs step 7d)
+//    2027-01-01 — Columns button (PLAN_rankings-and-history-tables)
 //==============================================================================================
 
 import { router } from 'expo-router'
@@ -23,6 +24,7 @@ import DataTable, { type TableColumn, type TableRow } from '@/components/DataTab
 import LinkText from '@/components/LinkText'
 import Panel from '@/components/Panel'
 import TablePager, { usePager } from '@/components/TablePager'
+import { COLUMNS_KEY_RESULTS } from '@/constants'
 import { formatScoreValue } from '@/format'
 import type { SessionResultRow } from '@/snapshotQueries'
 
@@ -35,11 +37,11 @@ type Props = {
 const COLUMNS: TableColumn[] = [
   { key: 'place', heading: 'Place', width: 70, align: 'right', muted: true },
   { key: 'pl_name1', heading: 'Player 1', width: 180, grow: true },
-  { key: 'pl_player_nzb1', heading: 'NZ#', width: 90, muted: true },
+  { key: 'pl_player_nzb1', heading: 'NZ#', pickerLabel: 'NZ# (Player 1)', width: 90, muted: true },
   { key: 'pl_name2', heading: 'Player 2', width: 180, grow: true },
-  { key: 'pl_player_nzb2', heading: 'NZ#', width: 90, muted: true },
+  { key: 'pl_player_nzb2', heading: 'NZ#', pickerLabel: 'NZ# (Player 2)', width: 90, muted: true },
   { key: 're_score_value', heading: 'Score', width: 90, align: 'right', bold: true },
-  { key: 'pair', heading: '', width: 70, align: 'right' }
+  { key: 'pair', heading: '', pickerLabel: 'Pair', width: 70, align: 'right' }
 ]
 
 export default function SessionResultsTable(props: Props) {
@@ -52,7 +54,7 @@ export default function SessionResultsTable(props: Props) {
 
   return (
     <Panel heading='Results' note={countText}>
-      <DataTable columns={COLUMNS} rows={tableRows} emptyMessage='No results recorded.' />
+      <DataTable storageKey={COLUMNS_KEY_RESULTS} columns={COLUMNS} rows={tableRows} emptyMessage='No results recorded.' />
       <TablePager pager={pager} />
     </Panel>
   )
